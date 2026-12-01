@@ -572,4 +572,15 @@ describe('activity upkeep', () => {
     });
     arm.ws.close();
   });
+  it('a quiet account\'s records of saved files go with the sweep (only the next saved file cleared them)', async () => {
+    const { user, client, arm } = await setup();
+    await client.callTool({ name: 'fake_echo', arguments: { text: 'a' } });
+    await runInDurableObject(stubOf(user.uid), async (instance: UserHub, state) => {
+      const now = Date.now();
+      state.storage.sql.exec('INSERT INTO files(ts, size) VALUES (?, 10), (?, 20)', now - 2 * DAY_MS, now - 3600_000);
+      await instance.alarm();
+      expect(state.storage.sql.exec<{ size: number }>('SELECT size FROM files').toArray().map((r) => r.size)).toEqual([20]);
+    });
+    arm.ws.close();
+  });
 });

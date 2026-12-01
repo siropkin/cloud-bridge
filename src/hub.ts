@@ -908,6 +908,7 @@ export class UserHub extends DurableObject<Env> {
       const freed = this.sql.exec<{ n: number | null }>('SELECT SUM(bytes) AS n FROM details WHERE activity_id < ?', before).one().n ?? 0;
       this.sql.exec('DELETE FROM details WHERE activity_id < ?', before);
       if (freed) this.detailsBytes(-freed);
+      this.sql.exec('DELETE FROM files WHERE ts < ?', now - DAY_MS); // when files were saved: counted for a day (keepFile), which cleared them only on the next save
       next = this.expiry();
     } catch (e) {
       console.error('the sweep failed; trying again in an hour:', e instanceof Error ? e.message : e);
