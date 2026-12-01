@@ -608,4 +608,38 @@ describe('activity upkeep', () => {
     expect(counted).toBe(String(stored));
     arm.ws.close();
   });
+  it('after a failed sweep, touching the account doesn\'t bring the timer back to now (each call, page view and connect re-ran the failing sweep)', async () => {
+    const { user, cookie, client, arm } = await setup();
+    await client.callTool({ name: 'fake_echo', arguments: { text: 'a' } });
+    const stub = stubOf(user.uid);
+    const now = Date.now();
+    await runInDurableObject(stub, async (instance: UserHub, state) => {
+      state.storage.sql.exec('UPDATE activity SET ts = ?', now - 31 * DAY_MS);
+      const prune = instance.prune;
+      instance.prune = () => {
+        throw new Error('storage is down');
+      };
+      await instance.alarm();
+      instance.prune = prune;
+    });
+    await rowsOf(cookie);
+    await client.listTools();
+    expect(await alarmOf(stub)).toBeGreaterThanOrEqual(now + 3600_000);
+    arm.ws.close();
+  });
+
+  it('a step past its 30 days is not in a downloaded script either', async () => {
+    const { user, cookie, client, arm } = await setup();
+    await client.callTool({ name: 'fake_echo', arguments: { text: 'a' } });
+    const [row] = (await rowsOf(cookie)).rows;
+    const script = async () => (await hub(`/app/activity/script?ids=${row.id}`, { headers: { Cookie: cookie } })).text();
+    expect(await script()).toContain('1 step');
+    await runInDurableObject(stubOf(user.uid), async (_: UserHub, state) => {
+      state.storage.sql.exec('UPDATE activity SET ts = ?', Date.now() - 30 * DAY_MS - 1000);
+      await state.storage.setAlarm(Date.now() + 3600_000); // the sweep hasn't run yet
+    });
+    expect(await script()).toContain('0 steps');
+    arm.ws.close();
+  });
+
 });

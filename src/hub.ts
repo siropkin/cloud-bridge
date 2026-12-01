@@ -807,9 +807,12 @@ export class UserHub extends DurableObject<Env> {
       )
       .one().id;
     this.prune(Date.now());
-    const orphaned = this.sql.exec('DELETE FROM details WHERE activity_id < (SELECT MIN(id) FROM activity)');
-    orphaned.toArray();
-    if (orphaned.rowsWritten) this.recountDetails(); // their bytes leave the running total too
+    // Details whose step the cap just removed go with it, and their bytes leave the running total.
+    const orphaned = this.sql.exec<{ n: number | null }>('SELECT SUM(bytes) AS n FROM details WHERE activity_id < (SELECT MIN(id) FROM activity)').one().n;
+    if (orphaned !== null) {
+      this.sql.exec('DELETE FROM details WHERE activity_id < (SELECT MIN(id) FROM activity)');
+      if (orphaned) this.detailsBytes(-orphaned);
+    }
     if (this.keepingDetails()) this.keepDetails(id, report, content);
     void this.sweepLater();
     this.broadcast(this.activityWhere('a.id = ?', [id], 1));
@@ -881,10 +884,17 @@ export class UserHub extends DurableObject<Env> {
   // kept them for good. Set by whatever touches the account: a call, its Chrome
   // connecting, its pages, an AI app listing tools.
   private async sweepLater(): Promise<void> {
-    const alarm = await this.ctx.storage.getAlarm();
-    if (!this.has()) return; // the account was deleted meanwhile
-    const at = this.expiry();
-    if (at !== null && (alarm === null || alarm > at)) await this.ctx.storage.setAlarm(at);
+    try {
+      const alarm = await this.ctx.storage.getAlarm();
+      if (!this.has()) return; // the account was deleted meanwhile
+      const at = this.expiry();
+      // A set alarm later than something already due is a failed sweep's hour of
+      // waiting (alarm()): moving it up would re-run that sweep on every touch.
+      if (at !== null && (alarm === null || (alarm > at && at > Date.now()))) await this.ctx.storage.setAlarm(at);
+    } catch (e) {
+      // Housekeeping never fails the call, page or connection that came by.
+      console.error('setting the sweep failed:', e instanceof Error ? e.message : e);
+    }
   }
 
   // When the oldest thing kept here runs out: the oldest step's 30 days or the
@@ -956,9 +966,10 @@ export class UserHub extends DurableObject<Env> {
     const rows = this.sql
       .exec<{ id: number; ts: number; tool: string; verb: string | null; site: string | null; line: string | null }>(
         `SELECT a.id, a.ts, a.command AS tool, a.verb, a.target_host AS site, d.line FROM activity a
-          LEFT JOIN details d ON d.activity_id = a.id AND d.dropped = 0 AND d.ts > ? WHERE a.id IN (SELECT value FROM json_each(?)) ORDER BY a.id`,
+          LEFT JOIN details d ON d.activity_id = a.id AND d.dropped = 0 AND d.ts > ? WHERE a.id IN (SELECT value FROM json_each(?)) AND a.ts > ? ORDER BY a.id`,
         Date.now() - DETAILS_MS,
         JSON.stringify(ids),
+        Date.now() - ACTIVITY_MS,
       )
       .toArray();
     let kept = 0;
