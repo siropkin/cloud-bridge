@@ -529,12 +529,17 @@ export class UserHub extends DurableObject<Env> {
   }
 
   // arm/policy: the profile's rules, on every connection and on each change.
-  // The arm enforces them too (blocked websites only it can check).
+  // The arm enforces them too (blocked websites only it can check). This hub's
+  // own host always rides the blocked list: its pages set these rules, and the
+  // arm's Chrome is signed in to them, so an AI app that could click there
+  // could lift them. chrome-bridge 1.36.7 refuses the hub's pages by itself;
+  // this covers an arm that only follows the list. Never saved, never shown.
   private sendPolicy(ws: WebSocket, armId: string): void {
     const profile = this.armProfile(armId);
     const rules = profile?.rules ? this.rules(profile.rules) : NO_RULES;
+    const blockedDomains = [...rules.blockedDomains, new URL(this.env.MCP_RESOURCE).hostname];
     try {
-      ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'arm/policy', params: { ...rules, settingsUrl: this.settingsUrl(armId) } }));
+      ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'arm/policy', params: { ...rules, blockedDomains, settingsUrl: this.settingsUrl(armId) } }));
     } catch {
       // closing: the next connection's hello gets it
     }

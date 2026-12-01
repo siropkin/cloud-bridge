@@ -24,6 +24,8 @@ const form = (cookie: string, fields: Record<string, string>, headers: Record<st
   hub('/app/settings', { method: 'POST', redirect: 'manual', headers: { Cookie: cookie, 'Content-Type': 'application/x-www-form-urlencoded', 'Sec-Fetch-Site': 'same-origin', ...headers }, body: new URLSearchParams(fields) });
 const settingsHtml = async (cookie: string, query = '') => (await hub(`/app/settings${query}`, { headers: { Cookie: cookie } })).text();
 const stubOf = (uid: string) => env.USER_HUB.get(env.USER_HUB.idFromName(uid));
+// The hub always adds its own host to the list it sends (its pages set the rules).
+const HUB_HOST = new URL(ORIGIN).hostname;
 const policies = (arm: TestArm) => arm.received.filter((m) => m.method === 'arm/policy').map((m) => m.params);
 async function until(check: () => boolean): Promise<void> {
   for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
@@ -61,7 +63,7 @@ describe('the settings page (/app/settings)', () => {
     const { user, cookie } = await signedIn();
     const { arm } = await chrome(cookie, 'poplar', 'inst-poplar-0001');
     const id = await idOf(user.uid, 'poplar');
-    expect(policies(arm)).toEqual([{ commands: {}, blockedDomains: [], settingsUrl: `${ORIGIN}/app/settings?profile=${id}` }]);
+    expect(policies(arm)).toEqual([{ commands: {}, blockedDomains: [HUB_HOST], settingsUrl: `${ORIGIN}/app/settings?profile=${id}` }]);
     const html = await settingsHtml(cookie);
     expect(html).toContain('<h2>Chrome profile “poplar”</h2>');
     expect(html.match(/<section><h2>([^<]+)<\/h2>/g)).toEqual(['<section><h2>Reading pages</h2>', '<section><h2>Acting on pages</h2>', '<section><h2>Running code in pages</h2>', "<section><h2>Websites AI apps can't use</h2>"]);
@@ -87,8 +89,9 @@ describe('the settings page (/app/settings)', () => {
     expect(res.status).toBe(303);
     expect(res.headers.get('Location')).toBe(`${ORIGIN}/app/settings?profile=${id}&done=saved&skipped=1`);
     await until(() => policies(arm).length === 2);
-    expect(policies(arm)[1]).toEqual({ commands: { snap: 'off' }, blockedDomains: ['chase.com', 'mail.example.org'], settingsUrl });
+    expect(policies(arm)[1]).toEqual({ commands: { snap: 'off' }, blockedDomains: ['chase.com', 'mail.example.org', HUB_HOST], settingsUrl });
     const html = await settingsHtml(cookie, `?profile=${id}&done=saved&skipped=1`);
+    expect(html).toMatch(/<textarea id="blocked"[^>]*>chase\.com\nmail\.example\.org<\/textarea>/); // the person's list: the hub's own host is sent, never shown or saved
     expect(html).toContain("<p class=\"ok\">Saved. AI apps follow these rules from their next step in this Chrome profile. 1 line wasn't a website address, so it was left out.</p>");
     expect(html).toContain('<input type="radio" name="c:snap" value="off" checked> Off');
     expect(html).toContain('>chase.com\nmail.example.org</textarea>');
@@ -109,7 +112,7 @@ describe('the settings page (/app/settings)', () => {
     // Back to Allow with nothing blocked: nothing kept, the tool comes back.
     await form(cookie, { csrf, profile: id, 'c:snap': 'allow', blocked: '' });
     await until(() => policies(arm).length === 3);
-    expect(policies(arm)[2]).toEqual({ commands: {}, blockedDomains: [], settingsUrl });
+    expect(policies(arm)[2]).toEqual({ commands: {}, blockedDomains: [HUB_HOST], settingsUrl });
     await runInDurableObject(stubOf(user.uid), (_: UserHub, state) => {
       expect(state.storage.sql.exec("SELECT key FROM settings WHERE key GLOB 'rules:*'").toArray()).toEqual([]);
     });
@@ -150,7 +153,7 @@ describe('the settings page (/app/settings)', () => {
     await form(cookie, { csrf, profile: poplarId, 'c:snap': 'off', blocked: 'bank.example' });
     await until(() => policies(first.arm).length === 2);
     expect(policies(hazel.arm)).toHaveLength(1);
-    expect(policies(hazel.arm)[0]).toMatchObject({ commands: {}, blockedDomains: [] });
+    expect(policies(hazel.arm)[0]).toMatchObject({ commands: {}, blockedDomains: [HUB_HOST] });
     // The page switches between profiles.
     const page = await settingsHtml(cookie, `?profile=${hazelId}`);
     expect(page).toContain('<h2>Chrome profile “hazel”</h2>');
@@ -175,7 +178,7 @@ describe('the settings page (/app/settings)', () => {
     const again = await chrome(cookie, 'poplar', 'inst-poplar-0003');
     const newId = await idOf(user.uid, 'poplar');
     expect(newId).not.toBe(poplarId);
-    expect(policies(again.arm)).toEqual([{ commands: { snap: 'off' }, blockedDomains: ['bank.example'], settingsUrl: `${ORIGIN}/app/settings?profile=${newId}` }]);
+    expect(policies(again.arm)).toEqual([{ commands: { snap: 'off' }, blockedDomains: ['bank.example', HUB_HOST], settingsUrl: `${ORIGIN}/app/settings?profile=${newId}` }]);
     again.arm.ws.close();
     hazel.arm.ws.close();
   });
@@ -246,7 +249,7 @@ describe('the settings page (/app/settings)', () => {
     const csrf = csrfOf(await (await hub('/app/delete', { headers: { Cookie: cookie } })).text());
     const res = await form(cookie, { csrf, profile: id, blocked: 'bank.example' });
     expect(res.headers.get('Location')).toBe(`${ORIGIN}/app/settings?error=gone`);
-    expect(policies(old)).toEqual([{ commands: {}, blockedDomains: [], settingsUrl: `${ORIGIN}/app/settings?profile=${id}` }]);
+    expect(policies(old)).toEqual([{ commands: {}, blockedDomains: [HUB_HOST], settingsUrl: `${ORIGIN}/app/settings?profile=${id}` }]);
     // A registry without a stable id is no better: rules saved for it would vanish on its next pairing.
     old.ws.close();
     const noId = await connectArm(token, { kind: 'chrome', name: 'birch', selector: 'profile', tools: TOOLS, registry: REGISTRY });
