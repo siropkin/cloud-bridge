@@ -765,7 +765,8 @@ export class UserHub extends DurableObject<Env> {
     try {
       // clientName: the name the person allowed the app under, for an arm that asks them first ("Claude wants to…").
       const result = await this.request(ws, (ws.deserializeAttachment() as Attachment).connId, 'tools/call', { name: tool, arguments: resolved.args, _meta: { client: meta.client, clientName: meta.clientName, session: meta.session } });
-      const content = Array.isArray(result.content) ? (result.content as ToolResult['content']) : [{ type: 'text', text: JSON.stringify(result) }];
+      // Only blocks: a null or a string among them threw in keepDetails after the step was recorded.
+      const content = Array.isArray(result.content) ? (result.content as ToolResult['content']).filter((c) => c && typeof c === 'object') : [{ type: 'text', text: JSON.stringify(result) }];
       const isError = result.isError === true;
       // Never the arm's own error text: it can echo the command line (a chrome_batch
       // "$ fill … -- <secret>") or page content. Metadata only.

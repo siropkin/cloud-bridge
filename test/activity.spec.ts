@@ -583,4 +583,13 @@ describe('activity upkeep', () => {
     });
     arm.ws.close();
   });
+  it('a result with a block that isn\'t an object still counts as the answer it is (with details kept it read as a failed Chrome, and the step was listed twice)', async () => {
+    const { cookie, client, arm } = await setup(() => ({ content: [null, { type: 'text', text: 'fine' }], _meta: { [ACTIVITY_META]: { command: 'snap', line: 'snap a.test' } } }));
+    await keep(cookie, true);
+    const result = (await client.callTool({ name: 'fake_echo', arguments: { text: 'a' } })) as { content: unknown[]; isError?: boolean };
+    expect(result.isError ?? false).toBe(false);
+    expect(result.content).toEqual([{ type: 'text', text: 'fine' }]);
+    expect((await rowsOf(cookie)).rows.map((r) => r.ok)).toEqual([1]);
+    arm.ws.close();
+  });
 });
