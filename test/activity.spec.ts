@@ -592,4 +592,20 @@ describe('activity upkeep', () => {
     expect((await rowsOf(cookie)).rows.map((r) => r.ok)).toEqual([1]);
     arm.ws.close();
   });
+  it('the count of kept bytes follows details whose step the 5,000 cap removed (it kept their bytes, so later details made room too early)', async () => {
+    const { user, cookie, client, arm } = await setup(reporting('snap a.test', 'ok'));
+    await keep(cookie, true);
+    await client.callTool({ name: 'fake_echo', arguments: { text: 'a' } });
+    const stub = stubOf(user.uid);
+    // As if 5,000 steps came after it: the next call's trim removes the first step.
+    await runInDurableObject(stub, (_: UserHub, state) => state.storage.sql.exec("INSERT INTO activity(id, ts, command, ok, ms) SELECT id + 5000, ts, 'later', 1, 1 FROM activity"));
+    await client.callTool({ name: 'fake_echo', arguments: { text: 'b' } });
+    const [stored, counted] = await runInDurableObject(stub, (_: UserHub, state) => [
+      state.storage.sql.exec<{ n: number }>('SELECT SUM(bytes) AS n FROM details').one().n,
+      state.storage.sql.exec<{ json: string }>("SELECT json FROM settings WHERE key = 'details_bytes'").one().json,
+    ]);
+    expect(await runInDurableObject(stub, (_: UserHub, state) => state.storage.sql.exec('SELECT COUNT(*) AS n FROM details').one().n)).toBe(1);
+    expect(counted).toBe(String(stored));
+    arm.ws.close();
+  });
 });

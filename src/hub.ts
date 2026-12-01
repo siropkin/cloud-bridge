@@ -807,7 +807,9 @@ export class UserHub extends DurableObject<Env> {
       )
       .one().id;
     this.prune(Date.now());
-    this.sql.exec('DELETE FROM details WHERE activity_id < (SELECT MIN(id) FROM activity)');
+    const orphaned = this.sql.exec('DELETE FROM details WHERE activity_id < (SELECT MIN(id) FROM activity)');
+    orphaned.toArray();
+    if (orphaned.rowsWritten) this.recountDetails(); // their bytes leave the running total too
     if (this.keepingDetails()) this.keepDetails(id, report, content);
     void this.sweepLater();
     this.broadcast(this.activityWhere('a.id = ?', [id], 1));
