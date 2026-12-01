@@ -1,6 +1,6 @@
 import { requireSession, type HubEnv } from './auth';
 import { validArm } from './hub';
-import { addSteps, COPY_SCRIPT } from './guide';
+import { addSteps, COPY_SCRIPT, TRY_IT } from './guide';
 import { armLabel, codeWhere, connectWhere } from './kinds';
 import { swapText } from './store';
 import { escapeHtml, json, page, randomToken, sha256, sign, verify } from './util';
@@ -188,6 +188,7 @@ function connected(request: Request, record: PairRecord): Response {
   return page(
     `${armLabel(record.kind, record.name)} is connected`,
     `<p><strong>Already added Cloud Bridge to Claude or ChatGPT? You're done: you can close this tab.</strong></p>
+<p>${TRY_IT}</p>
 <p class="note">See or remove what's connected any time on <a href="/app">your Cloud Bridge page</a>.</p>
 <h2>Next: add Cloud Bridge to your AI app</h2>
 ${addSteps(request.url)}`,

@@ -1,4 +1,5 @@
 import { AuthorizationError, CimdFetchError, authorizationErrorRedirect, type AuthRequest, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
+import { GITHUB_SIGN_IN } from './guide';
 import { armLabel, kindName } from './kinds';
 import { b64url, cookies, escapeHtml, page, randomToken, setCookie, sha256, sign, verify, cookieName } from './util';
 
@@ -169,7 +170,7 @@ function consentPage(details: Awaited<ReturnType<OAuthHelpers['describeConsent']
       ? "<p>It will be able to use the Chrome profiles you connect to Cloud Bridge: read and use your tabs, as you, in the accounts you're signed in to. None is connected yet: connect one from the chrome-bridge popup (⚙ Settings → Cloud AI apps).</p>"
       : "<p>It will be able to use the Chrome profiles you connect to Cloud Bridge: read and use your tabs, as you, in the accounts you're signed in to.</p>";
   const origin = details.clientDomain ? `Published by <strong>${escapeHtml(details.clientDomain)}</strong>. ` : '';
-  const who = session ? `You're signed in as <strong>@${escapeHtml(session.login)}</strong>.` : 'Next you sign in with GitHub.';
+  const who = session ? `You're signed in as <strong>@${escapeHtml(session.login)}</strong>.` : `Next you sign in with GitHub. ${escapeHtml(GITHUB_SIGN_IN)}`;
   const warning = fake
     ? `<p class="warn"><strong>Careful: this may not be ${fake.label}.</strong> It calls itself ${name}, but ${fake.label} sends you back to ${fake.home}, and this app sends access to <strong>${escapeHtml(fake.host)}</strong>. Click Deny unless you set this app up yourself.</p>\n`
     : '';

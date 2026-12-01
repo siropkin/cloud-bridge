@@ -52,9 +52,23 @@ function skippedNote(n: number): string {
   return n === 1 ? "1 line wasn't a website address, so it was left out." : `${n} lines weren't website addresses (or went past ${BLOCKED_MAX} websites), so they were left out.`;
 }
 
+// One step left on Allow can do what another's Ask or Off was meant to stop: running
+// code in a page reaches most steps, and a key press activates a focused button.
+// Named by the profile's own labels, and only while it is true of the saved rules.
+function overlapNote(p: ProfileSettings): string {
+  if (!p.settable) return '';
+  const rule = (name: string) => (Object.hasOwn(p.rules.commands, name) ? p.rules.commands[name] : 'allow');
+  const label = (name: string) => `“${escapeHtml(p.registry.find((e) => e.name === name)?.title ?? '')}”`;
+  const has = (name: string) => p.registry.some((e) => e.name === name);
+  const parts: string[] = [];
+  if (has('eval') && rule('eval') === 'allow' && p.registry.some((e) => e.name !== 'eval' && rule(e.name) !== 'allow')) parts.push(`${label('eval')} is on Allow and can do most of the other steps`);
+  if (has('press') && has('click') && rule('press') === 'allow' && rule('click') !== 'allow') parts.push(`${label('press')} is on Allow and can press a button that ${label('click')} would ask about or refuse`);
+  return parts.length ? `<p class="warn">Some steps overlap. ${parts.join(', and ')}. Set ${parts.length > 1 ? 'them' : 'it'} to Ask or Off too if your other choices should hold.</p>\n` : '';
+}
+
 function rulesForm(p: ProfileSettings, csrf: string): string {
   if (!p.settable) {
-    return `<p>This Chrome profile hasn't told Cloud Bridge what it can do, so there's nothing to set for it yet. chrome-bridge 1.35 or later does that each time it connects: update chrome-bridge, then reload this page.</p>`;
+    return `<p>This Chrome has an older chrome-bridge that can't follow rules yet, so every step is allowed for now. The update installs when Chrome restarts: quit Chrome, open it again, then reload this page. Still this message? The update isn't in the Chrome Web Store yet.</p>`;
   }
   const groups = new Map<string, ProfileSettings['registry']>();
   for (const e of p.registry) groups.set(e.group, [...(groups.get(e.group) ?? []), e]);
@@ -104,7 +118,7 @@ export async function settingsPage(request: Request, env: HubEnv): Promise<Respo
     `${head}
 ${flash}<p>Choose what AI apps may do in each Chrome profile. Everything is allowed until you change it here. <strong>Ask</strong> shows a small chrome-bridge window in that Chrome each time, with Allow once and Deny; no answer within 45 seconds counts as Deny. When something is off or you deny it, AI apps are told so and do the task without it.</p>
 ${others}<h2>${escapeHtml(armLabel(chosen.kind, chosen.name))}</h2>
-${rulesForm(chosen, csrf)}`,
+${overlapNote(chosen)}${rulesForm(chosen, csrf)}`,
   );
 }
 

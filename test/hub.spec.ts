@@ -5,7 +5,8 @@ import { safeNext } from '../src/auth';
 import { oauthKv } from '../src/store';
 import type { UserHub } from '../src/hub';
 import { describe, expect, it } from 'vitest';
-import { COPY_SCRIPT } from '../src/guide';
+import { COPY_SCRIPT, homePage } from '../src/guide';
+import { PUBLIC_HOST } from '../src/kinds';
 import { accessToken, connectArm, cookieFor, ECHO, hub, mcpClient, newUser, ORIGIN, pairArm, SNAP, storedActivity } from './helpers';
 
 // What a hub with no Chrome paired lists (synced from chrome-bridge).
@@ -54,7 +55,7 @@ describe('auth surface', () => {
     const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: 'http://127.0.0.1:9999/cb', code_challenge: 'x'.repeat(43), code_challenge_method: 'S256', resource: env.MCP_RESOURCE });
     const consent = await hub(`/authorize?${q}`);
     const html = await consent.text();
-    expect(html).toContain('Next you sign in with GitHub.');
+    expect(html).toContain('Next you sign in with GitHub. A free account works. It is only your sign-in: Cloud Bridge gets your public username and account number, can&#39;t see your repositories and posts nothing.');
     const handle = /name="handle" value="([^"]+)"/.exec(html)![1];
     const jar = consent.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
     const res = await hub('/authorize', { method: 'POST', headers: { Cookie: jar, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ handle, decision: 'approve' }), redirect: 'manual' });
@@ -560,6 +561,8 @@ describe('pages people read', () => {
     const next = await done.text();
     expect(next).toContain('<h1><span class="mark" aria-hidden="true">✅</span>Chrome profile “poplar” is connected</h1>');
     expect(next).toContain("You're done: you can close this tab.");
+    // A first thing to type, here and under each app's steps (a newcomer finished and didn't know what to ask).
+    expect(next.split('<b>Try it:</b> start a new chat and type: <b>Use Cloud Bridge to list my open tabs</b>')).toHaveLength(4);
     expect(next).toContain('Next: add Cloud Bridge to your AI app');
     expect(next).toContain(`<code>${ORIGIN}/mcp</code>`);
     expect(next).toContain('href="https://claude.ai/customize/connectors"');
@@ -577,6 +580,16 @@ describe('pages people read', () => {
     expect(chatgpt.indexOf('<h2>ChatGPT')).toBeLessThan(chatgpt.indexOf('<h2>Claude'));
     expect(claude.indexOf('<h2>Claude')).toBeLessThan(claude.indexOf('<h2>ChatGPT'));
     for (const html of [home, chatgpt, claude]) expect(plain(html)).not.toMatch(/\barms?\b|\bhub\b|\bMCP\b/i);
+    // Who can add it, per app, and what GitHub is for: a person without the button, or without a GitHub account, stopped here.
+    expect(home).toContain("Works on Claude Free (one custom connector), Pro, Max and Ultra. On a Team or Enterprise plan an owner adds it first. Add it on the web or in the desktop app. Claude will say the connector isn't verified by Anthropic: that is expected.");
+    expect(home).toContain("OpenAI's help page lists this for ChatGPT Business, Enterprise and Edu, on the web. Don't see the button? Your plan or workspace may not allow it.");
+    expect(home).toContain("Sign in with GitHub and confirm. A free account works. It is only your sign-in: Cloud Bridge gets your public username and account number, can't see your repositories and posts nothing.");
+    expect(home).not.toContain('<p class="note"></p>');
+    // Who runs this address: the developer's own, or somebody's copy of the code (as here, on the test's address).
+    const publicHome = await homePage(new Request(`https://${PUBLIC_HOST}/`)).text();
+    expect(publicHome).toContain('<p>Cloud Bridge is run by Ivan Seredkin, who makes Chrome Bridge. It is <a href="https://github.com/siropkin/cloud-bridge">open source</a>, and the <a href="https://github.com/siropkin/chrome-bridge/blob/master/PRIVACY.md">privacy policy</a> lists what it keeps.</p>');
+    expect(home).toContain('This Cloud Bridge is run by whoever gave you this address, not by the maker of Chrome Bridge.');
+    expect(home).not.toContain('Ivan Seredkin');
     const csp = (await hub('/')).headers.get('Content-Security-Policy')!;
     expect(csp).toContain(`script-src 'sha256-${COPY_SCRIPT.hash}'`);
   });

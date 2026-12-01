@@ -204,6 +204,32 @@ describe('the settings page (/app/settings)', () => {
     arm.ws.close();
   });
 
+  it('says so when a step left on Allow can do what an Ask or Off was meant to stop, by the profile\'s own labels, and only then (review D1)', async () => {
+    const { user, cookie } = await signedIn();
+    const { token } = await pairArm(cookie, 'chrome', 'poplar');
+    const registry = [...REGISTRY, { name: 'press', group: 'Acting on pages', title: 'Press keys', tools: [] }];
+    const arm = await connectArm(token, { kind: 'chrome', name: 'poplar', selector: 'profile', tools: TOOLS, registry, instanceId: 'inst-poplar-0001' });
+    await arm.ready;
+    const id = await idOf(user.uid, 'poplar');
+    const csrf = csrfOf(await settingsHtml(cookie));
+    const save = async (fields: Record<string, string>) => (await form(cookie, { csrf, profile: id, ...fields }), settingsHtml(cookie));
+    expect(await settingsHtml(cookie)).not.toContain('Some steps overlap');
+    // Reading off, code on Allow: code in a page can read it anyway.
+    const one = await save({ 'c:snap': 'off' });
+    expect(one).toContain('<p class="warn">Some steps overlap. “Run its own code in a page, including while waiting” is on Allow and can do most of the other steps. Set it to Ask or Off too if your other choices should hold.</p>');
+    expect(plain(one)).not.toMatch(JARGON);
+    // Click on Ask: a key press activates the focused button without the question.
+    const two = await save({ 'c:click': 'ask' });
+    expect(two).toContain('Some steps overlap. “Run its own code in a page, including while waiting” is on Allow and can do most of the other steps, and “Press keys” is on Allow and can press a button that “Click” would ask about or refuse. Set them to Ask or Off too if your other choices should hold.');
+    // Each clause goes when its own step is no longer on Allow.
+    const three = await save({ 'c:click': 'off', 'c:eval': 'ask' });
+    expect(three).toContain('<p class="warn">Some steps overlap. “Press keys” is on Allow and can press a button that “Click” would ask about or refuse. Set it to Ask or Off too if your other choices should hold.</p>');
+    expect(await save({ 'c:click': 'off', 'c:eval': 'off', 'c:press': 'ask' })).not.toContain('Some steps overlap');
+    // Code is the only step not on Allow: nothing else is undone.
+    expect(await save({ 'c:eval': 'off' })).not.toContain('Some steps overlap');
+    arm.ws.close();
+  });
+
   it("a profile that can't say what it can do gets no rules: it couldn't enforce them, and they'd be lost when it updates (review)", async () => {
     const { user, cookie } = await signedIn();
     // An older chrome-bridge: no registry, no stable id.
@@ -212,7 +238,9 @@ describe('the settings page (/app/settings)', () => {
     await old.ready;
     const id = await idOf(user.uid, 'birch');
     const html = await settingsHtml(cookie);
-    expect(html).toContain("This Chrome profile hasn't told Cloud Bridge what it can do, so there's nothing to set for it yet. chrome-bridge 1.35 or later does that each time it connects: update chrome-bridge, then reload this page.");
+    // It names the state (every step allowed) and the one thing to do; "update chrome-bridge" named a step a Web Store user doesn't have.
+    expect(html).toContain("This Chrome has an older chrome-bridge that can't follow rules yet, so every step is allowed for now. The update installs when Chrome restarts: quit Chrome, open it again, then reload this page. Still this message? The update isn't in the Chrome Web Store yet.");
+    expect(html).not.toContain('Some steps overlap');
     expect(html).not.toContain('<form');
     expect(plain(html)).not.toMatch(JARGON);
     const csrf = csrfOf(await (await hub('/app/delete', { headers: { Cookie: cookie } })).text());

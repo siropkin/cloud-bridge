@@ -21,6 +21,9 @@ export interface KnownKind {
 
 export const CHROME_STORE = 'https://chromewebstore.google.com/detail/chrome-bridge/kmhjlnokjigmnimgjjmiahlinjbcebkg';
 
+// The Cloud Bridge the chrome-bridge extension offers by default (its popup.js DEFAULT_HUB), run by the developer.
+export const PUBLIC_HOST = 'cloud-bridge.ivan-seredkin.workers.dev';
+
 export const KNOWN_KINDS: Record<string, KnownKind> = {
   chrome: {
     label: 'Chrome profile',
