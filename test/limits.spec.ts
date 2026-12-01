@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { UserHub } from '../src/hub';
 import {
   ARM_CONNECTS_PER_HOUR,
@@ -220,7 +220,8 @@ describe('per-account limits', () => {
     await sleep(50);
     const extra = await stub.callTool('fake_echo', { text: 'x' });
     expect(text(extra)).toMatch(/Calls work again in 60 seconds/);
-    expect(arm.received.filter((m) => m.method === 'tools/call')).toHaveLength(CALLS_PER_MINUTE);
+    // The hub counted every call before it refused the extra one; their frames reach the arm a moment later (83 of 120 had, once, in a full run).
+    await vi.waitFor(() => expect(arm.received.filter((m) => m.method === 'tools/call')).toHaveLength(CALLS_PER_MINUTE));
     await Promise.all(burst);
     expect(await rows(stub)).toBe(CALLS_PER_MINUTE);
     arm.ws.close();
