@@ -48,9 +48,9 @@ export async function pairArm(cookie: string, kind: string, name: string): Promi
 }
 
 // The OAuth 2.1 flow an MCP client runs, with the hub's web session standing in for GitHub.
-export async function accessToken(cookie: string): Promise<string> {
+export async function accessToken(cookie: string, clientName = 'Test client'): Promise<string> {
   const redirectUri = 'http://127.0.0.1:9999/cb';
-  const reg = (await (await post('/register', { redirect_uris: [redirectUri], client_name: 'Test client', token_endpoint_auth_method: 'none' })).json()) as { client_id: string };
+  const reg = (await (await post('/register', { redirect_uris: [redirectUri], client_name: clientName, token_endpoint_auth_method: 'none' })).json()) as { client_id: string };
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: redirectUri, code_challenge: challenge, code_challenge_method: 'S256', state: 's1', resource: env.MCP_RESOURCE });

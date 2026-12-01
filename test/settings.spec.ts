@@ -133,7 +133,8 @@ describe('the settings page (/app/settings)', () => {
     expect(html).toContain('<input type="radio" name="c:snap" value="ask" checked> Ask');
     expect(html).toContain('<input type="radio" name="c:snap" value="allow"> Allow');
     expect(html).toContain('<input type="radio" name="c:click" value="off" checked> Off');
-    const client = await mcpClient(await accessToken(cookie));
+    // The name the app gave itself reaches Chrome's question as one clean line (P36).
+    const client = await mcpClient(await accessToken(cookie, ' Test\u202e \u200bclient\n '));
     expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['chrome', 'chrome_snap']);
     expect((await client.callTool({ name: 'chrome_snap', arguments: { tab: 'github' } })).isError).toBeFalsy();
     expect(calls).toHaveLength(1);

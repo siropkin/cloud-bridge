@@ -77,7 +77,7 @@ describe('the account page (/app)', () => {
     const { user, cookie } = await signedIn();
     const { arm } = await chrome(cookie, 'poplar');
     await pairArm(cookie, 'chrome', 'hazel'); // paired, never connected
-    await accessToken(cookie); // "Test client", access sent to 127.0.0.1
+    await accessToken(cookie, ' Test\u202e \u200bclient\n '); // shown as "Test client" (no hidden characters or direction marks), access sent to 127.0.0.1
     const html = await appHtml(cookie);
     expect(html).toMatch(/<span class="dot on"><\/span><strong>Chrome profile “poplar”<\/strong><br><span class="note">Online now · version 0\.1\.0 · connected \w{3} \d{1,2}, \d{4}<\/span>/);
     expect(html).toMatch(/<span class="dot off"><\/span><strong>Chrome profile “hazel”<\/strong><br><span class="note">Offline, never connected · connected /);

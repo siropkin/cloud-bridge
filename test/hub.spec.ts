@@ -541,6 +541,12 @@ describe('pages people read', () => {
     expect(fake).toContain('Careful: this may not be Claude.</strong> It calls itself Claude, but Claude sends you back to claude.ai, and this app sends access to <strong>claude.ai.evil.example</strong>. Click Deny unless you set this app up yourself.');
     expect(fake).toContain('<button class="secondary" name="decision" value="approve">Allow</button> <button name="decision" value="deny">Deny</button>');
     expect(await consent('ChatGPT connector', 'https://chatgpt.evil.example/cb')).toContain('Careful: this may not be ChatGPT.');
+    // Hidden characters and direction marks get a vendor's name neither past the check nor onto the page (P36).
+    const hidden = await consent('Clau\u200bde\u202e\n', 'https://claude.ai.evil.example/api/mcp/auth_callback');
+    expect(hidden).toContain('Allow an app calling itself Claude to use your Chrome?');
+    expect(hidden).toContain('Careful: this may not be Claude.</strong> It calls itself Claude, but');
+    // A long name is cut between characters, never through one.
+    expect(await consent(`${'a'.repeat(99)}😀😀`, 'https://tool.example/cb')).toContain(`Allow ${'a'.repeat(99)}😀 to use your Chrome?`);
     // The real ones, an app on this computer, and apps that claim no vendor's name pass quietly.
     for (const [name, redirect] of [['ChatGPT', 'https://chatgpt.com/connector_platform_oauth_redirect'], ['Claude', 'https://claude.ai/api/mcp/auth_callback'], ['Claude Code', 'http://127.0.0.1:33418/callback'], ['My tool', 'https://tool.example/cb']]) {
       expect(await consent(name, redirect)).not.toContain('Careful');

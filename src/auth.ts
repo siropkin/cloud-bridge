@@ -1,7 +1,7 @@
 import { AuthorizationError, CimdFetchError, authorizationErrorRedirect, type AuthRequest, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { GITHUB_SIGN_IN } from './guide';
 import { armLabel, kindName } from './kinds';
-import { b64url, cookies, escapeHtml, page, randomToken, setCookie, sha256, sign, verify, cookieName } from './util';
+import { appName, b64url, cookies, escapeHtml, page, randomToken, setCookie, sha256, sign, verify, cookieName } from './util';
 
 export type HubEnv = Env & { OAUTH_PROVIDER: OAuthHelpers };
 
@@ -201,7 +201,8 @@ export async function authorize(request: Request, env: HubEnv): Promise<Response
     const session = await readSession(request, env.COOKIE_ENCRYPTION_KEY);
     if (request.method === 'GET') {
       const authRequest = await oauth.parseAuthRequest(request);
-      const details = await oauth.describeConsent(authRequest);
+      const described = await oauth.describeConsent(authRequest);
+      const details = { ...described, clientName: appName(described.clientName) || authRequest.clientId };
       const consent = await oauth.beginConsent(authRequest);
       const arms = session ? await env.USER_HUB.get(env.USER_HUB.idFromName(session.uid)).armSummary() : [];
       return consentPage(details, consent.handle, session, arms, consent.headers);
@@ -226,7 +227,7 @@ export async function authorize(request: Request, env: HubEnv): Promise<Response
 
 async function complete(oauth: OAuthHelpers, authRequest: AuthRequest, props: Props, headers: Headers): Promise<Response> {
   const client = await oauth.lookupClient(authRequest.clientId).catch(() => null);
-  const clientName = client?.clientName?.trim().slice(0, 100);
+  const clientName = appName(client?.clientName);
   const { redirectTo } = await oauth.completeAuthorization({
     request: authRequest,
     userId: props.userId,

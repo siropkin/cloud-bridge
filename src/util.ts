@@ -36,6 +36,18 @@ export async function verify(value: string, mac: string, secret: string): Promis
   }
 }
 
+// The name an AI app gave itself, as people read it (the consent page, AI apps
+// you allowed, Activity, the question a Chrome shows): one line, with no control
+// characters, invisible characters or direction marks. Those reorder or reword
+// the sentence around the name, and hide a vendor's name from the impostor check.
+// (Joiners go too, so a joined emoji in a name shows as its parts.) Cut by
+// character, so the cut never leaves half of one.
+export function appName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const line = raw.replace(/\p{Cf}/gu, '').replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim();
+  return [...line].slice(0, 100).join('').trim();
+}
+
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }

@@ -9,7 +9,7 @@ import { addSteps, COPY_SCRIPT } from './guide';
 import { DETAILS_CAP, IMAGE_MAX, validArm, type ArmDetails } from './hub';
 import { armLabel } from './kinds';
 import { ago } from './tools';
-import { escapeHtml, page, sign, verify } from './util';
+import { appName, escapeHtml, page, sign, verify } from './util';
 
 export const hubOf = (env: Env, uid: string) => env.USER_HUB.get(env.USER_HUB.idFromName(uid));
 export const csrfFor = (uid: string, secret: string) => sign(`app|${uid}`, secret);
@@ -65,7 +65,7 @@ async function allowedApps(env: HubEnv, uid: string): Promise<AllowedApp[]> {
       } catch {
         // an unusual redirect: show the app without it
       }
-      return { id: g.id, clientId: g.clientId, name: client?.clientName?.trim() || g.clientId, host, since: g.createdAt * 1000 };
+      return { id: g.id, clientId: g.clientId, name: appName(client?.clientName) || g.clientId, host, since: g.createdAt * 1000 };
     }),
   );
   return apps.sort((a, b) => b.since - a.since);
