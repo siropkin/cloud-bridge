@@ -63,7 +63,23 @@ function overlapNote(p: ProfileSettings): string {
   const parts: string[] = [];
   if (has('eval') && rule('eval') === 'allow' && p.registry.some((e) => e.name !== 'eval' && rule(e.name) !== 'allow')) parts.push(`${label('eval')} is on Allow and can do most of the other steps`);
   if (has('press') && has('click') && rule('press') === 'allow' && rule('click') !== 'allow') parts.push(`${label('press')} is on Allow and can press a button that ${label('click')} would ask about or refuse`);
-  return parts.length ? `<p class="warn">Some steps overlap. ${parts.join(', and ')}. Set ${parts.length > 1 ? 'them' : 'it'} to Ask or Off too if your other choices should hold.</p>\n` : '';
+  return parts.length ? `<p class="warn">Some steps overlap. ${parts.join(', and ')}. Set ${parts.length > 1 ? 'them' : 'it'} to Ask or Off too if your other choices should hold. To keep a site private, block the website below.</p>\n` : '';
+}
+
+// Everything starts on Allow (decision d3-design), and a person can't tell from a
+// list of forty rows which ones matter. These three reach past what shows on the
+// page: code in it, requests sent as the person, and the recorded traffic (a
+// recording holds the sign-in cookies). Named by the profile's own labels, and
+// only the ones still on Allow.
+const LOOK_FIRST = ['eval', 'fetch', 'net'];
+function lookFirst(p: ProfileSettings): string {
+  if (!p.settable) return '';
+  // A saved rule is Ask or Off; Allow is none. A row already changed isn't named again.
+  const rows = p.registry.filter((e) => LOOK_FIRST.includes(e.name) && !Object.hasOwn(p.rules.commands, e.name)).sort((a, b) => LOOK_FIRST.indexOf(a.name) - LOOK_FIRST.indexOf(b.name));
+  if (!rows.length) return '';
+  const names = rows.map((e) => `“${escapeHtml(e.title)}”${e.name === 'net' ? ' (what it records includes sign-in cookies)' : ''}`);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  return `<p>Before an AI app goes near your email, look at ${names.length > 1 ? 'these rows' : 'this row'}: ${list}. Set ${names.length > 1 ? 'them' : 'it'} to Ask or Off, or block the website <a href="#websites">below</a>.</p>\n`;
 }
 
 function rulesForm(p: ProfileSettings, csrf: string): string {
@@ -82,8 +98,8 @@ function rulesForm(p: ProfileSettings, csrf: string): string {
   });
   return `<form method="post" action="/app/settings">${hidden({ csrf, profile: p.id })}
 ${sections.join('\n')}
-<section><h2>Websites AI apps can't use</h2>
-<p>AI apps can't open, read or act on these websites in this Chrome profile, including their subdomains: blocking chase.com blocks www.chase.com and secure.chase.com too. Tabs on them still show up for AI apps, without their address or title.</p>
+<section id="websites"><h2>Websites AI apps can't use</h2>
+<p>AI apps can't read or act on these websites in this Chrome profile, including their subdomains: blocking chase.com blocks www.chase.com and secure.chase.com too. Tabs on them still show up for AI apps, without their address or title. Cloud Bridge's own pages are always off-limits to AI apps.</p>
 <label for="blocked">One website per line:</label>
 <textarea id="blocked" name="blocked" rows="6" placeholder="chase.com&#10;mail.google.com">${escapeHtml(p.rules.blockedDomains.join('\n'))}</textarea></section>
 <p><button>Save</button></p></form>`;
@@ -118,7 +134,7 @@ export async function settingsPage(request: Request, env: HubEnv): Promise<Respo
     `${head}
 ${flash}<p>Choose what AI apps may do in each Chrome profile. Everything is allowed until you change it here. <strong>Ask</strong> shows a small chrome-bridge window in that Chrome each time, with Allow once and Deny; no answer within 45 seconds counts as Deny. When something is off or you deny it, AI apps are told so and do the task without it.</p>
 ${others}<h2>${escapeHtml(armLabel(chosen.kind, chosen.name))}</h2>
-${overlapNote(chosen)}${rulesForm(chosen, csrf)}`,
+${lookFirst(chosen)}${overlapNote(chosen)}${rulesForm(chosen, csrf)}`,
   );
 }
 

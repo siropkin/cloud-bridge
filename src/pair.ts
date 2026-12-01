@@ -31,6 +31,7 @@ interface PairRecord {
   status: 'pending' | 'approving' | 'approved' | 'denied';
   by?: string; // the hub user who clicked Connect
   armToken?: string;
+  armId?: string; // the profile's record, once made: the connected page links its rules
   expires: number;
 }
 
@@ -173,21 +174,22 @@ export async function pairApprove(request: Request, env: HubEnv): Promise<Respon
   }
   const hub = env.USER_HUB.get(env.USER_HUB.idFromName(session.uid));
   let token: string;
+  let armId: string;
   try {
-    ({ token } = await hub.createArm(session.uid, record.kind, record.name));
+    ({ token, armId } = await hub.createArm(session.uid, record.kind, record.name));
   } catch (error) {
     await swapText(env, key(code), claimed, raw, ttl); // back to pending: Connect again works
     throw error;
   }
-  await env.OAUTH_KV.put(key(code), JSON.stringify({ ...record, status: 'approved', by: session.uid, armToken: token }), { expirationTtl: ttl });
-  return connected(request, record);
+  await env.OAUTH_KV.put(key(code), JSON.stringify({ ...record, status: 'approved', by: session.uid, armToken: token, armId }), { expirationTtl: ttl });
+  return connected(request, { ...record, armId });
 }
 
 // Not a dead end: the next step is adding Cloud Bridge to an AI app.
 function connected(request: Request, record: PairRecord): Response {
   return page(
     `${armLabel(record.kind, record.name)} is connected`,
-    `<p><strong>Already added Cloud Bridge to Claude or ChatGPT? You're done: you can close this tab.</strong></p>
+    `${record.kind === 'chrome' ? `<p>Before the first task, list the websites AI apps must not read or act on (your bank, your email) under <a href="/app/settings${record.armId ? `?profile=${encodeURIComponent(record.armId)}` : ''}#websites" target="_blank" rel="noopener">Websites AI apps can't use</a>.</p>\n` : ''}<p><strong>Already added Cloud Bridge to Claude or ChatGPT? You're done: you can close this tab.</strong></p>
 <p>${TRY_IT}</p>
 <p class="note">See or remove what's connected any time on <a href="/app">your Cloud Bridge page</a>.</p>
 <h2>Next: add Cloud Bridge to your AI app</h2>

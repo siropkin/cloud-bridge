@@ -553,7 +553,8 @@ describe('pages people read', () => {
     }
   });
   it('the pairing page shows the code and says where to compare it; Connect leads to adding the AI app', async () => {
-    const cookie = await cookieFor(newUser());
+    const user = newUser();
+    const cookie = await cookieFor(user);
     const start = (await (await hub('/pair/start', { method: 'POST', body: JSON.stringify({ kind: 'chrome', name: 'poplar' }) })).json()) as any;
     const html = await (await hub(`/pair?code=${start.code}`, { headers: { Cookie: cookie } })).text();
     expect(html).toContain('Connect Chrome profile “poplar”?');
@@ -567,6 +568,11 @@ describe('pages people read', () => {
     const next = await done.text();
     expect(next).toContain('<h1><span class="mark" aria-hidden="true">✅</span>Chrome profile “poplar” is connected</h1>');
     expect(next).toContain("You're done: you can close this tab.");
+    // First, before any task: where to fence off the bank and the email (P40; a newcomer never found the list).
+    expect(next).toContain('<p>Before the first task, list the websites AI apps must not read or act on (your bank, your email) under <a href="/app/settings?profile=');
+    // The link opens the rules of the profile just connected, not the first in the list.
+    const [armRow] = await env.USER_HUB.get(env.USER_HUB.idFromName(user.uid)).armDetails();
+    expect(next).toContain(`<a href="/app/settings?profile=${armRow.id}#websites" target="_blank" rel="noopener">Websites AI apps can't use</a>.</p>\n<p><strong>Already added`);
     // A first thing to type, here and under each app's steps (a newcomer finished and didn't know what to ask).
     expect(next.split('<b>Try it:</b> start a new chat and type: <b>Use Cloud Bridge to list my open tabs</b>')).toHaveLength(4);
     expect(next).toContain('Next: add Cloud Bridge to your AI app');

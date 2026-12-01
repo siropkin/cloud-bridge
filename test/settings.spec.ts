@@ -15,8 +15,8 @@ const TOOLS = [TOOL('chrome'), TOOL('chrome_snap'), TOOL('chrome_click')];
 const REGISTRY = [
   { name: 'tabs', group: 'Reading pages', title: 'See your open tabs', tools: [] },
   { name: 'snap', group: 'Reading pages', title: "Read a page's text and controls", tools: ['chrome_snap'] },
-  { name: 'click', group: 'Acting on pages', title: 'Click', tools: ['chrome_click'] },
-  { name: 'eval', group: 'Running code in pages', title: 'Run its own code in a page, including while waiting', tools: [] },
+  { name: 'click', group: 'Acting on pages (can change or send things)', title: 'Click', tools: ['chrome_click'] },
+  { name: 'eval', group: 'Running code in pages (can do almost anything)', title: 'Run a program the AI wrote inside a page', tools: [] },
 ];
 
 const csrfOf = (html: string) => /name="csrf" value="([^"]+)"/.exec(html)![1];
@@ -66,7 +66,9 @@ describe('the settings page (/app/settings)', () => {
     expect(policies(arm)).toEqual([{ commands: {}, blockedDomains: [HUB_HOST], settingsUrl: `${ORIGIN}/app/settings?profile=${id}` }]);
     const html = await settingsHtml(cookie);
     expect(html).toContain('<h2>Chrome profile “poplar”</h2>');
-    expect(html.match(/<section><h2>([^<]+)<\/h2>/g)).toEqual(['<section><h2>Reading pages</h2>', '<section><h2>Acting on pages</h2>', '<section><h2>Running code in pages</h2>', "<section><h2>Websites AI apps can't use</h2>"]);
+    // The headings come whole (the longest is 46 characters; 40 were kept before P40).
+    expect(html.match(/<section[^>]*><h2>([^<]+)<\/h2>/g)).toEqual(['<section><h2>Reading pages</h2>', '<section><h2>Acting on pages (can change or send things)</h2>', '<section><h2>Running code in pages (can do almost anything)</h2>', "<section id=\"websites\"><h2>Websites AI apps can't use</h2>"]);
+    expect(html).toContain("<p>AI apps can't read or act on these websites in this Chrome profile, including their subdomains: blocking chase.com blocks www.chase.com and secure.chase.com too. Tabs on them still show up for AI apps, without their address or title. Cloud Bridge's own pages are always off-limits to AI apps.</p>");
     expect(html).toContain('<span>Read a page&#39;s text and controls<span class="word">snap</span></span>');
     expect(html).toContain('<input type="radio" name="c:snap" value="allow" checked> Allow');
     expect(html).toContain('<input type="radio" name="c:snap" value="ask"> Ask');
@@ -208,10 +210,45 @@ describe('the settings page (/app/settings)', () => {
     arm.ws.close();
   });
 
+  it('names the rows to look at before email, by the profile\'s own labels, while one of them is still on Allow (P40)', async () => {
+    const { user, cookie } = await signedIn();
+    const { token } = await pairArm(cookie, 'chrome', 'poplar');
+    const registry = [
+      ...REGISTRY,
+      { name: 'net', group: 'Requests and data (can send as you)', title: 'Record what a page sends and receives', tools: [] },
+      { name: 'fetch', group: 'Requests and data (can send as you)', title: 'Send requests from a page, signed in as you', tools: [] },
+    ];
+    const arm = await connectArm(token, { kind: 'chrome', name: 'poplar', selector: 'profile', tools: TOOLS, registry, instanceId: 'inst-poplar-0001' });
+    await arm.ready;
+    const id = await idOf(user.uid, 'poplar');
+    const csrf = csrfOf(await settingsHtml(cookie));
+    const save = async (fields: Record<string, string>) => (await form(cookie, { csrf, profile: id, ...fields }), settingsHtml(cookie));
+    const LINE = '<p>Before an AI app goes near your email, look at these rows: “Run a program the AI wrote inside a page”, “Send requests from a page, signed in as you” and “Record what a page sends and receives” (what it records includes sign-in cookies). Set them to Ask or Off, or block the website <a href="#websites">below</a>.</p>';
+    const first = await settingsHtml(cookie);
+    expect(first).toContain(LINE);
+    expect(first).toContain('<section id="websites">');
+    expect(plain(first)).not.toMatch(JARGON);
+    // A row already on Ask or Off isn't named again; the line goes when none is on Allow.
+    const two = await save({ 'c:fetch': 'ask' });
+    expect(two).toContain('look at these rows: “Run a program the AI wrote inside a page” and “Record what a page sends and receives” (what it records includes sign-in cookies). Set them to Ask or Off,');
+    expect(await save({ 'c:eval': 'off', 'c:fetch': 'ask' })).toContain('<p>Before an AI app goes near your email, look at this row: “Record what a page sends and receives” (what it records includes sign-in cookies). Set it to Ask or Off, or block the website <a href="#websites">below</a>.</p>');
+    expect(await save({ 'c:eval': 'off', 'c:fetch': 'ask', 'c:net': 'ask' })).not.toContain('Before an AI app goes near your email');
+    arm.ws.close();
+  });
+
+  it('a profile that names none of those rows gets no such line', async () => {
+    const { cookie } = await signedIn();
+    const { token } = await pairArm(cookie, 'chrome', 'poplar');
+    const arm = await connectArm(token, { kind: 'chrome', name: 'poplar', selector: 'profile', tools: TOOLS, registry: REGISTRY.filter((e) => e.name !== 'eval'), instanceId: 'inst-poplar-0001' });
+    await arm.ready;
+    expect(await settingsHtml(cookie)).not.toContain('Before an AI app goes near your email');
+    arm.ws.close();
+  });
+
   it('says so when a step left on Allow can do what an Ask or Off was meant to stop, by the profile\'s own labels, and only then (review D1)', async () => {
     const { user, cookie } = await signedIn();
     const { token } = await pairArm(cookie, 'chrome', 'poplar');
-    const registry = [...REGISTRY, { name: 'press', group: 'Acting on pages', title: 'Press keys', tools: [] }];
+    const registry = [...REGISTRY, { name: 'press', group: 'Acting on pages (can change or send things)', title: 'Press keys', tools: [] }];
     const arm = await connectArm(token, { kind: 'chrome', name: 'poplar', selector: 'profile', tools: TOOLS, registry, instanceId: 'inst-poplar-0001' });
     await arm.ready;
     const id = await idOf(user.uid, 'poplar');
@@ -220,14 +257,14 @@ describe('the settings page (/app/settings)', () => {
     expect(await settingsHtml(cookie)).not.toContain('Some steps overlap');
     // Reading off, code on Allow: code in a page can read it anyway.
     const one = await save({ 'c:snap': 'off' });
-    expect(one).toContain('<p class="warn">Some steps overlap. “Run its own code in a page, including while waiting” is on Allow and can do most of the other steps. Set it to Ask or Off too if your other choices should hold.</p>');
+    expect(one).toContain('<p class="warn">Some steps overlap. “Run a program the AI wrote inside a page” is on Allow and can do most of the other steps. Set it to Ask or Off too if your other choices should hold. To keep a site private, block the website below.</p>');
     expect(plain(one)).not.toMatch(JARGON);
     // Click on Ask: a key press activates the focused button without the question.
     const two = await save({ 'c:click': 'ask' });
-    expect(two).toContain('Some steps overlap. “Run its own code in a page, including while waiting” is on Allow and can do most of the other steps, and “Press keys” is on Allow and can press a button that “Click” would ask about or refuse. Set them to Ask or Off too if your other choices should hold.');
+    expect(two).toContain('Some steps overlap. “Run a program the AI wrote inside a page” is on Allow and can do most of the other steps, and “Press keys” is on Allow and can press a button that “Click” would ask about or refuse. Set them to Ask or Off too if your other choices should hold. To keep a site private, block the website below.');
     // Each clause goes when its own step is no longer on Allow.
     const three = await save({ 'c:click': 'off', 'c:eval': 'ask' });
-    expect(three).toContain('<p class="warn">Some steps overlap. “Press keys” is on Allow and can press a button that “Click” would ask about or refuse. Set it to Ask or Off too if your other choices should hold.</p>');
+    expect(three).toContain('<p class="warn">Some steps overlap. “Press keys” is on Allow and can press a button that “Click” would ask about or refuse. Set it to Ask or Off too if your other choices should hold. To keep a site private, block the website below.</p>');
     expect(await save({ 'c:click': 'off', 'c:eval': 'off', 'c:press': 'ask' })).not.toContain('Some steps overlap');
     // Code is the only step not on Allow: nothing else is undone.
     expect(await save({ 'c:eval': 'off' })).not.toContain('Some steps overlap');
@@ -296,5 +333,8 @@ describe('the registry an arm sends', () => {
       { name: 'eval', group: 'Other', title: 'eval', tools: [] },
     ]);
     expect(validRegistry(Array.from({ length: 150 }, (_, i) => ({ name: `c${i}` })))).toHaveLength(100);
+    // chrome-bridge's longest heading is 46 characters (P40); a heading keeps 80.
+    expect(validRegistry([{ name: 'eval', group: 'Running code in pages (can do almost anything)' }])[0].group).toBe('Running code in pages (can do almost anything)');
+    expect(validRegistry([{ name: 'eval', group: 'x'.repeat(100) }])[0].group).toHaveLength(80);
   });
 });

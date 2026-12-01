@@ -155,7 +155,7 @@ export function validRegistry(value: unknown): RegistryEntry[] {
     if (typeof name !== 'string' || !COMMAND.test(name) || out.some((o) => o.name === name)) continue;
     const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
     const owned = Array.isArray(tools) ? tools.filter((t): t is string => typeof t === 'string' && t.length > 0 && t.length <= 64).slice(0, 10) : [];
-    out.push({ name, group: text(group, 40) ?? 'Other', title: text(title, 100) ?? name, tools: owned });
+    out.push({ name, group: text(group, 80) ?? 'Other', title: text(title, 100) ?? name, tools: owned });
   }
   return out;
 }
