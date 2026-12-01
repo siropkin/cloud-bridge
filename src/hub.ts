@@ -81,8 +81,11 @@ export function reportedActivity(meta: unknown): Report {
 export const DETAILS_MS = 24 * 3600_000;
 export const DETAILS_CAP = 10 * 1048576;
 export const IMAGE_MAX = 300 * 1024;
-// The sweep after a detail kept at `ts` expires, on the hour (see UserHub.sweepLater).
-export const sweepAt = (ts: number) => Math.ceil((ts + DETAILS_MS) / 3600_000) * 3600_000;
+// Steps (the activity rows) stay 30 days.
+export const ACTIVITY_MS = 30 * 86400_000;
+// The sweep after what was kept at `ts` expires: details on the hour, steps on
+// the day (see UserHub.sweepLater), so one run clears a batch.
+export const sweepAt = (ts: number, keep = DETAILS_MS, every = HOUR_MS) => Math.ceil((ts + keep) / every) * every;
 const IMAGE_TYPES = /^image\/(png|jpeg|webp)$/;
 export interface StepDetails {
   line: string | null;
@@ -389,6 +392,7 @@ export class UserHub extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server, [row.id]);
     server.serializeAttachment({ armId: row.id, userId: armTokenUser(token)!, connId: crypto.randomUUID(), ready: false, hello: false, since: now } satisfies Attachment);
     this.sql.exec('UPDATE arms SET last_seen = ?, connects = ?, connects_since = ? WHERE id = ?', now, fresh ? 1 : (row.connects ?? 0) + 1, fresh ? now : row.connects_since, row.id);
+    await this.sweepLater(); // steps kept before the 30-day timer existed get one when their Chrome next connects
     const headers = new Headers();
     if (request.headers.get('Sec-WebSocket-Protocol')) headers.set('Sec-WebSocket-Protocol', ARM_PROTOCOL);
     return new Response(null, { status: 101, webSocket: client, headers });
@@ -717,6 +721,7 @@ export class UserHub extends DurableObject<Env> {
   }
 
   async listTools(): Promise<HubTool[]> {
+    await this.sweepLater();
     return buildToolList(this.arms());
   }
 
@@ -803,6 +808,7 @@ export class UserHub extends DurableObject<Env> {
     this.prune(Date.now());
     this.sql.exec('DELETE FROM details WHERE activity_id < (SELECT MIN(id) FROM activity)');
     if (this.keepingDetails()) this.keepDetails(id, report, content);
+    void this.sweepLater();
     this.broadcast(this.activityWhere('a.id = ?', [id], 1));
   }
 
@@ -850,7 +856,6 @@ export class UserHub extends DurableObject<Env> {
       );
       this.recountDetails();
     }
-    void this.sweepLater(sweepAt(now));
   }
 
   // The kept bytes, as a running total (summing the table on every call read every row).
@@ -866,35 +871,59 @@ export class UserHub extends DurableObject<Env> {
     this.sql.exec("INSERT OR REPLACE INTO settings(key, json) VALUES ('details_bytes', ?)", String(total));
   }
 
-  // Details last a day even when no call comes to clear them: the alarm does,
-  // at most hourly, so it clears a batch per run (an alarm per kept step would
-  // wake the object as often as the calls themselves).
-  private async sweepLater(at: number): Promise<void> {
+  // Steps last 30 days and details a day even when no call comes to clear them:
+  // the alarm does, at most hourly for details and daily for steps, so it clears
+  // a batch per run (an alarm per kept step would wake the object as often as the
+  // calls themselves). Only record() pruned steps, so an account that went quiet
+  // kept them for good. Set by whatever touches the account: a call, its Chrome
+  // connecting, its pages, an AI app listing tools.
+  private async sweepLater(): Promise<void> {
     const alarm = await this.ctx.storage.getAlarm();
-    if (alarm === null || alarm > at) await this.ctx.storage.setAlarm(at);
+    if (!this.has()) return; // the account was deleted meanwhile
+    const at = this.expiry();
+    if (at !== null && (alarm === null || alarm > at)) await this.ctx.storage.setAlarm(at);
+  }
+
+  // When the oldest thing kept here runs out: the oldest step's 30 days or the
+  // oldest kept details' day. Ids follow time, so each is the first row.
+  private expiry(): number | null {
+    const step = this.sql.exec<{ ts: number }>('SELECT ts FROM activity ORDER BY id LIMIT 1').toArray()[0];
+    const kept = this.sql.exec<{ ts: number }>('SELECT ts FROM details ORDER BY activity_id LIMIT 1').toArray()[0];
+    if (!step && !kept) return null;
+    return Math.min(step ? sweepAt(step.ts, ACTIVITY_MS, DAY_MS) : Infinity, kept ? sweepAt(kept.ts) : Infinity);
   }
 
   // Ids follow time, so the expired details are the ones before the first fresh
-  // one: range reads on the key, proportional to what goes.
+  // one: range reads on the key, proportional to what goes. A sweep that failed
+  // comes back in an hour: the runtime drops an alarm after a few retries, and a
+  // quiet account has nothing else to set the next one.
   async alarm(): Promise<void> {
     if (!this.has()) return;
-    const fresh = this.sql.exec<{ id: number }>('SELECT activity_id AS id FROM details WHERE ts > ? ORDER BY activity_id LIMIT 1', Date.now() - DETAILS_MS).toArray()[0];
-    const before = fresh ? fresh.id : Number.MAX_SAFE_INTEGER;
-    const freed = this.sql.exec<{ n: number | null }>('SELECT SUM(bytes) AS n FROM details WHERE activity_id < ?', before).one().n ?? 0;
-    this.sql.exec('DELETE FROM details WHERE activity_id < ?', before);
-    if (freed) this.detailsBytes(-freed);
-    const next = this.sql.exec<{ ts: number }>('SELECT ts FROM details ORDER BY activity_id LIMIT 1').toArray()[0];
-    if (next) await this.ctx.storage.setAlarm(sweepAt(next.ts));
+    const now = Date.now();
+    let next: number | null;
+    try {
+      this.prune(now);
+      const fresh = this.sql.exec<{ id: number }>('SELECT activity_id AS id FROM details WHERE ts > ? ORDER BY activity_id LIMIT 1', now - DETAILS_MS).toArray()[0];
+      const before = fresh ? fresh.id : Number.MAX_SAFE_INTEGER;
+      const freed = this.sql.exec<{ n: number | null }>('SELECT SUM(bytes) AS n FROM details WHERE activity_id < ?', before).one().n ?? 0;
+      this.sql.exec('DELETE FROM details WHERE activity_id < ?', before);
+      if (freed) this.detailsBytes(-freed);
+      next = this.expiry();
+    } catch (e) {
+      console.error('the sweep failed; trying again in an hour:', e instanceof Error ? e.message : e);
+      next = now + HOUR_MS;
+    }
+    if (next !== null) await this.ctx.storage.setAlarm(next > now ? next : now + HOUR_MS);
   }
 
-  // The switch on the Activity page. Off deletes everything kept, at once.
+  // The switch on the Activity page. Off deletes everything kept, at once (the
+  // alarm stays: the steps still have their 30 days).
   async setKeepDetails(on: boolean): Promise<void> {
     this.ensure();
     if (on) this.sql.exec("INSERT OR REPLACE INTO settings(key, json) VALUES ('keep_details', 'true')");
     else {
       this.sql.exec("DELETE FROM settings WHERE key IN ('keep_details', 'details_bytes')");
       this.sql.exec('DELETE FROM details');
-      await this.ctx.storage.deleteAlarm();
     }
   }
 
@@ -943,12 +972,13 @@ export class UserHub extends DurableObject<Env> {
   // Keeps 30 days, at most the newest 5,000 (CALLS_PER_DAY counts these rows, so
   // it can't be higher). Two range deletes on the id: the one "ts < ? OR id <= …"
   // read every row on every call (5,000 a call against the Free plan's rows-read
-  // budget, shared by every account). The row just written keeps the subquery
-  // from being empty. Returns the rows read, so a test can hold it to a constant.
+  // budget, shared by every account). With no step that fresh (the alarm, on an
+  // account gone quiet) they all go. Returns the rows read, so a test can hold it
+  // to a constant.
   prune(now: number): number {
     const capped = this.sql.exec('DELETE FROM activity WHERE id <= (SELECT MAX(id) FROM activity) - 5000');
     capped.toArray();
-    const aged = this.sql.exec('DELETE FROM activity WHERE id < (SELECT id FROM activity WHERE ts >= ? ORDER BY id LIMIT 1)', now - 30 * 86400_000);
+    const aged = this.sql.exec('DELETE FROM activity WHERE id < COALESCE((SELECT id FROM activity WHERE ts > ? ORDER BY id LIMIT 1), (SELECT MAX(id) + 1 FROM activity))', now - ACTIVITY_MS);
     aged.toArray();
     return capped.rowsRead + aged.rowsRead;
   }
@@ -987,6 +1017,7 @@ export class UserHub extends DurableObject<Env> {
     server.serializeAttachment({ viewer: true, since: Date.now() } satisfies ViewerAttachment);
     // More missed than one frame should carry: the page reloads its rows instead
     // of keeping a hole (it only pages backwards from its oldest row).
+    void this.sweepLater();
     const missed = this.activityWhere('a.id > ?', [after], CATCH_UP_MAX + 1);
     if (missed.length > CATCH_UP_MAX) server.send(JSON.stringify({ rows: [], reset: true }));
     else if (missed.length) server.send(JSON.stringify({ rows: missed.reverse() }));
@@ -1001,8 +1032,9 @@ export class UserHub extends DurableObject<Env> {
           a.command AS tool, a.verb AS command, a.target_host AS site, a.ok, a.ms, a.error,
           CASE WHEN d.activity_id IS NULL THEN 0 WHEN d.dropped = 1 THEN 2 ELSE 1 END AS details
         FROM activity a LEFT JOIN arms r ON r.id = a.arm_id LEFT JOIN details d ON d.activity_id = a.id AND d.ts > ?
-        WHERE ${where} ORDER BY a.id DESC LIMIT ?`,
+        WHERE a.ts > ? AND (${where}) ORDER BY a.id DESC LIMIT ?`,
         Date.now() - DETAILS_MS,
+        Date.now() - ACTIVITY_MS, // a step past its 30 days isn't shown, whenever the sweep gets to it
         ...params,
         limit,
       )
@@ -1012,6 +1044,7 @@ export class UserHub extends DurableObject<Env> {
 
   // The Activity page: newest first, `limit` rows before the id `before` (0: the newest).
   async activityRows(before = 0, limit = 300): Promise<{ rows: ActivityView[]; more: boolean }> {
+    await this.sweepLater();
     const n = Math.max(1, Math.min(500, Math.floor(limit) || 300));
     const rows = before > 0 ? this.activityWhere('a.id < ?', [before], n + 1) : this.activityWhere('1 = 1', [], n + 1);
     return { rows: rows.slice(0, n), more: rows.length > n };

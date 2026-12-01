@@ -99,7 +99,7 @@ const CODE = String.raw`(() => {
     return out.sort((a, b) => b.last - a.last);
   };
   const toggled = new Map();
-  const nothing = 'Nothing yet. When an AI app uses your Chrome, each step shows up here as it happens.';
+  const nothing = 'No steps in the last 30 days. When an AI app uses your Chrome, each step shows up here as it happens.';
   const render = () => {
     if (!full) {
       const ol = el('ol', 'steps');

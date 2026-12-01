@@ -1,10 +1,12 @@
 import { env } from 'cloudflare:workers';
-import { runInDurableObject } from 'cloudflare:test';
+import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { ACTIVITY_META, CATCH_UP_MAX, DETAILS_CAP, DETAILS_MS, IMAGE_MAX, VIEWERS_MAX, type ActivityView, type UserHub } from '../src/hub';
+import { ACTIVITY_META, ACTIVITY_MS, CATCH_UP_MAX, DETAILS_CAP, DETAILS_MS, IMAGE_MAX, VIEWERS_MAX, sweepAt, type ActivityView, type UserHub } from '../src/hub';
 import { ECHO, ORIGIN, accessToken, connectArm, cookieFor, hub, mcpClient, newUser, pairArm } from './helpers';
 
 const stubOf = (uid: string) => env.USER_HUB.get(env.USER_HUB.idFromName(uid));
+const alarmOf = (stub: ReturnType<typeof stubOf>) => runInDurableObject(stub, (_: UserHub, state) => state.storage.getAlarm());
+const DAY_MS = 86400_000;
 const plain = (html: string) =>
   html
     .replace(/<script[^>]*>[\s\S]*?<\/script>/g, ' ')
@@ -379,6 +381,7 @@ describe('Keep details for 24 hours', () => {
     const stub = stubOf(user.uid);
     const alarm = await runInDurableObject(stub, (_: UserHub, state) => state.storage.getAlarm());
     expect(alarm).toBeGreaterThan(Date.now() + DETAILS_MS - 60_000);
+    expect(alarm).toBeLessThanOrEqual(Date.now() + DETAILS_MS + 3600_000);
     const [row] = (await rowsOf(cookie)).rows;
     await runInDurableObject(stub, async (instance: UserHub, state) => {
       state.storage.sql.exec('UPDATE details SET ts = ?', Date.now() - DETAILS_MS - 1);
@@ -470,6 +473,103 @@ describe('activity upkeep', () => {
     expect(read).toBeLessThan(20);
     const commands = await runInDurableObject(stubOf(user.uid), (_: UserHub, state) => state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM activity WHERE command = 'old'").one().n);
     expect(commands).toBe(0); // the 31-day-old step went; the order of ids is the order of time
+    arm.ws.close();
+  });
+
+  it('steps go after 30 days even when no call ever comes again and details were never kept (only the next call trimmed them)', async () => {
+    const { user, cookie, client, arm } = await setup();
+    await client.callTool({ name: 'fake_echo', arguments: { text: 'a' } });
+    const stub = stubOf(user.uid);
+    const now = Date.now();
+    const alarm = await alarmOf(stub);
+    expect(alarm).toBeGreaterThan(now + ACTIVITY_MS - 60_000);
+    expect(alarm).toBeLessThanOrEqual(now + ACTIVITY_MS + DAY_MS);
+    expect(alarm! % DAY_MS).toBe(0); // on the day: one run clears a batch, not one run per step
+    await runInDurableObject(stub, async (instance: UserHub, state) => {
+      // 31 days later: one step is 31 days old, one 29, one 5.
+      state.storage.sql.exec('UPDATE activity SET ts = ?', now - 31 * DAY_MS);
+      state.storage.sql.exec("INSERT INTO activity(ts, command, ok, ms) VALUES (?, 'newer', 1, 1), (?, 'newest', 1, 1)", now - 29 * DAY_MS, now - 5 * DAY_MS);
+      await instance.alarm();
+      expect(state.storage.sql.exec<{ command: string }>('SELECT command FROM activity ORDER BY id').toArray().map((r) => r.command)).toEqual(['newer', 'newest']);
+      expect(await state.storage.getAlarm()).toBe(sweepAt(now - 29 * DAY_MS, ACTIVITY_MS, DAY_MS)); // back for the oldest one left
+      // Later still: the last ones go too, with nothing fresh behind them.
+      state.storage.sql.exec('UPDATE activity SET ts = ?', now - 31 * DAY_MS);
+    });
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(await runInDurableObject(stub, (_: UserHub, state) => state.storage.sql.exec('SELECT COUNT(*) AS n FROM activity').one().n)).toBe(0);
+    expect(await alarmOf(stub)).toBeNull(); // nothing kept: nothing to wake for
+    expect((await rowsOf(cookie)).rows).toEqual([]);
+    arm.ws.close();
+  });
+
+  it('an account whose steps are older than its timer gets one for its oldest step, and switching details off keeps it', async () => {
+    const { user, token, client, arm } = await setup();
+    const stub = stubOf(user.uid);
+    expect(await alarmOf(stub)).toBeNull(); // nothing kept yet: nothing to wake for
+    const old = Date.now() - 20 * DAY_MS;
+    // Steps from before the timer existed: this Chrome connecting again starts it.
+    await runInDurableObject(stub, (_: UserHub, state) => state.storage.sql.exec("INSERT INTO activity(ts, command, ok, ms) VALUES (?, 'old', 1, 1)", old));
+    arm.ws.close();
+    const again = await connectArm(token, { name: 'birch', tools: [ECHO], onCall: (p: any) => ({ content: [{ type: 'text', text: p.arguments.text }] }) });
+    await again.ready;
+    const due = sweepAt(old, ACTIVITY_MS, DAY_MS); // 10 days out, not 30
+    expect(await alarmOf(stub)).toBe(due);
+    await client.callTool({ name: 'fake_echo', arguments: { text: 'a' } });
+    expect(await alarmOf(stub)).toBe(due);
+    await runInDurableObject(stub, async (instance: UserHub) => {
+      await instance.setKeepDetails(true);
+      await instance.setKeepDetails(false);
+    });
+    expect(await alarmOf(stub)).toBe(due);
+    again.ws.close();
+  });
+
+  it('a quiet account with no Chrome connected: its pages and an AI app listing tools start the timer, and a step past 30 days is never shown', async () => {
+    for (const touch of ['page', 'tools'] as const) {
+      const { user, cookie, client, arm } = await setup();
+      const stub = stubOf(user.uid);
+      const now = Date.now();
+      await runInDurableObject(stub, (_: UserHub, state) => state.storage.sql.exec("INSERT INTO activity(ts, command, ok, ms) VALUES (?, 'old', 1, 1), (?, 'recent', 1, 1)", now - 45 * DAY_MS, now - 20 * DAY_MS));
+      expect(await alarmOf(stub)).toBeNull();
+      if (touch === 'page') expect((await rowsOf(cookie)).rows.map((r) => r.tool)).toEqual(['recent']);
+      else await client.listTools();
+      // Past due, so it runs at once: the old step goes, the timer waits for the next one.
+      for (let i = 0; i < 100 && (await alarmOf(stub)) !== sweepAt(now - 20 * DAY_MS, ACTIVITY_MS, DAY_MS); i++) await sleep(10);
+      expect(await runInDurableObject(stub, (_: UserHub, state) => state.storage.sql.exec<{ command: string }>('SELECT command FROM activity').toArray().map((r) => r.command))).toEqual(['recent']);
+      expect(await alarmOf(stub)).toBe(sweepAt(now - 20 * DAY_MS, ACTIVITY_MS, DAY_MS));
+      arm.ws.close();
+    }
+  });
+
+  it('details kept after a step move the timer up to their own day', async () => {
+    const { user, cookie, client, arm } = await setup(reporting('snap a.test', 'ok'));
+    await client.callTool({ name: 'fake_echo', arguments: { text: 'a' } });
+    const stub = stubOf(user.uid);
+    expect(await alarmOf(stub)).toBeGreaterThan(Date.now() + ACTIVITY_MS - 60_000);
+    await keep(cookie, true);
+    await client.callTool({ name: 'fake_echo', arguments: { text: 'b' } });
+    expect(await alarmOf(stub)).toBeLessThanOrEqual(Date.now() + DETAILS_MS + 3600_000);
+    arm.ws.close();
+  });
+
+  it('a sweep that fails comes back in an hour (the runtime drops an alarm after a few retries), and Delete my data leaves no timer', async () => {
+    const { user, client, arm } = await setup();
+    await client.callTool({ name: 'fake_echo', arguments: { text: 'a' } });
+    const stub = stubOf(user.uid);
+    await runInDurableObject(stub, async (instance: UserHub, state) => {
+      const prune = instance.prune;
+      instance.prune = () => {
+        throw new Error('storage is down');
+      };
+      const now = Date.now();
+      await instance.alarm();
+      instance.prune = prune;
+      const alarm = (await state.storage.getAlarm())!;
+      expect(alarm).toBeGreaterThanOrEqual(now + 3600_000);
+      expect(alarm).toBeLessThan(now + 3600_000 + 60_000);
+      await instance.deleteEverything(user.uid);
+      expect(await state.storage.getAlarm()).toBeNull();
+    });
     arm.ws.close();
   });
 });
