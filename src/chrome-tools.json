@@ -146,7 +146,7 @@
       "destructiveHint": false,
       "openWorldHint": true
     },
-    "description": "Screenshot a tab; the image comes back in the result. Use only when pixels matter (layout, charts, images): chrome_snap reads text and controls far cheaper. Works on background tabs.",
+    "description": "Screenshot a tab; the image comes back in the result. Use only when pixels matter (layout, charts, images): chrome_snap reads text and controls far cheaper. Works on background tabs. boxes draws numbered red boxes around elements, for a picture that points at things (a pull request, docs): with max 0.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -173,6 +173,30 @@
         "full": {
           "type": "boolean",
           "description": "The whole scrollable page."
+        },
+        "boxes": {
+          "type": "array",
+          "description": "Elements to draw a numbered red box around, numbered in this order. The page is not changed: the boxes are drawn on the picture. An element outside the capture is an error that names it.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "string",
+                "description": "An @eN ref from chrome_snap, or a CSS selector (its first match)."
+              },
+              "label": {
+                "type": "string",
+                "description": "Optional: what the legend under the picture says next to this number."
+              }
+            },
+            "required": [
+              "target"
+            ]
+          }
+        },
+        "title": {
+          "type": "string",
+          "description": "Optional, with boxes: a heading for the legend under the picture."
         }
       },
       "required": [
