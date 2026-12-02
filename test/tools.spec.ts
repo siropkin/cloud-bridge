@@ -139,8 +139,8 @@ describe('known kinds before any arm is paired', () => {
   });
   it('ships chrome-bridge\'s typed tools with their read-only hints', () => {
     const tools = buildToolList([]);
-    expect(tools.map((t) => t.name)).toEqual(['chrome', 'chrome_batch', 'chrome_tabs', 'chrome_snap', 'chrome_shot', 'chrome_measure', 'chrome_wait', 'chrome_release', 'chrome_open', 'chrome_nav', 'chrome_click', 'chrome_fill', 'chrome_press', 'chrome_upload', 'chrome_close']);
-    expect(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name)).toEqual(['chrome_tabs', 'chrome_snap', 'chrome_shot', 'chrome_measure', 'chrome_wait', 'chrome_release']);
+    expect(tools.map((t) => t.name)).toEqual(['chrome', 'chrome_batch', 'chrome_tabs', 'chrome_snap', 'chrome_text', 'chrome_shot', 'chrome_measure', 'chrome_wait', 'chrome_release', 'chrome_open', 'chrome_nav', 'chrome_click', 'chrome_fill', 'chrome_press', 'chrome_upload', 'chrome_close']);
+    expect(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name)).toEqual(['chrome_tabs', 'chrome_snap', 'chrome_text', 'chrome_shot', 'chrome_measure', 'chrome_wait', 'chrome_release']);
     expect(tools.every((t) => !('command' in t))).toBe(true);
     for (const t of tools) expect(resolveCall([], t.name, {}, 0)).toMatchObject({ ok: false, error: expect.stringContaining('No Chrome is connected') });
   });
