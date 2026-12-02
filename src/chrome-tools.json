@@ -343,7 +343,7 @@
         },
         "trusted": {
           "type": "boolean",
-          "description": "Real input events, for apps that ignore synthetic clicks (the tab must be in front)."
+          "description": "Real input events, for apps that ignore synthetic clicks (a hidden tab refuses them: the answer names the next step)."
         }
       },
       "required": [
@@ -410,7 +410,7 @@
         },
         "trusted": {
           "type": "boolean",
-          "description": "Real key events, for apps that ignore synthetic keys (the tab must be in front)."
+          "description": "Real key events, for apps that ignore synthetic keys (a hidden tab refuses them: the answer names the next step)."
         }
       },
       "required": [
@@ -427,7 +427,7 @@
       "destructiveHint": false,
       "openWorldHint": true
     },
-    "description": "Put files into a file input (visible or hidden). Files come from a public http(s) URL or as base64 — Cloud Bridge can't read the user's disk. chooser:true is for apps that open the picker from a button with no input in the page (the tab must be in front).",
+    "description": "Put files into a file input (visible or hidden). Files come from a public http(s) URL or as base64 — Cloud Bridge can't read the user's disk. chooser:true is for apps that open the picker from a button with no input in the page (a hidden tab refuses it: the answer names the next step).",
     "inputSchema": {
       "type": "object",
       "properties": {
