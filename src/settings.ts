@@ -99,7 +99,7 @@ function rulesForm(p: ProfileSettings, csrf: string): string {
   return `<form method="post" action="/app/settings">${hidden({ csrf, profile: p.id })}
 ${sections.join('\n')}
 <section id="websites"><h2>Websites AI apps can't use</h2>
-<p>AI apps can't read or act on these websites in this Chrome profile, including their subdomains: blocking chase.com blocks www.chase.com and secure.chase.com too. Tabs on them still show up for AI apps, without their address or title. Cloud Bridge's own pages are always off-limits to AI apps.</p>
+<p>AI apps can't read or act on these websites in this Chrome profile, including their subdomains: blocking chase.com blocks www.chase.com and secure.chase.com too. Tabs on them still show up for AI apps, without their address or title. A link or a redirect can still take a tab to one of them: the AI app then gets nothing back from that tab. Cloud Bridge's own pages are always off-limits to AI apps.</p>
 <label for="blocked">One website per line:</label>
 <textarea id="blocked" name="blocked" rows="6" placeholder="chase.com&#10;mail.google.com">${escapeHtml(p.rules.blockedDomains.join('\n'))}</textarea></section>
 <p><button>Save</button></p></form>`;

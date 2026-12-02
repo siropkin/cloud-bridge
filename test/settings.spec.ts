@@ -68,7 +68,7 @@ describe('the settings page (/app/settings)', () => {
     expect(html).toContain('<h2>Chrome profile “poplar”</h2>');
     // The headings come whole (the longest is 46 characters; 40 were kept before P40).
     expect(html.match(/<section[^>]*><h2>([^<]+)<\/h2>/g)).toEqual(['<section><h2>Reading pages</h2>', '<section><h2>Acting on pages (can change or send things)</h2>', '<section><h2>Running code in pages (can do almost anything)</h2>', "<section id=\"websites\"><h2>Websites AI apps can't use</h2>"]);
-    expect(html).toContain("<p>AI apps can't read or act on these websites in this Chrome profile, including their subdomains: blocking chase.com blocks www.chase.com and secure.chase.com too. Tabs on them still show up for AI apps, without their address or title. Cloud Bridge's own pages are always off-limits to AI apps.</p>");
+    expect(html).toContain("<p>AI apps can't read or act on these websites in this Chrome profile, including their subdomains: blocking chase.com blocks www.chase.com and secure.chase.com too. Tabs on them still show up for AI apps, without their address or title. A link or a redirect can still take a tab to one of them: the AI app then gets nothing back from that tab. Cloud Bridge's own pages are always off-limits to AI apps.</p>");
     expect(html).toContain('<span>Read a page&#39;s text and controls<span class="word">snap</span></span>');
     expect(html).toContain('<input type="radio" name="c:snap" value="allow" checked> Allow');
     expect(html).toContain('<input type="radio" name="c:snap" value="ask"> Ask');
