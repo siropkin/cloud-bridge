@@ -176,7 +176,7 @@ export async function pairApprove(request: Request, env: HubEnv): Promise<Respon
   let token: string;
   let armId: string;
   try {
-    ({ token, armId } = await hub.createArm(session.uid, record.kind, record.name));
+    ({ token, armId } = await hub.createArm(session.uid, record.kind, record.name, session.login));
   } catch (error) {
     await swapText(env, key(code), claimed, raw, ttl); // back to pending: Connect again works
     throw error;

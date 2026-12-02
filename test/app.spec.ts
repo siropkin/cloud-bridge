@@ -124,12 +124,32 @@ describe('renaming a Chrome profile', () => {
     const old = await client.callTool({ name: 'chrome_echo', arguments: { text: 'hi', profile: 'poplar' } });
     expect((old.content as any)[0].text).toBe('No chrome named "poplar". Online: Work laptop. Pass profile as one of those names.');
     // The arm hears the new name at once (a "--profile Work laptop" inside a command line is its to check), and again on every connection.
-    expect(arm.received.filter((m) => m.method === 'arm/name').map((m) => m.params.name)).toEqual(['poplar', 'Work laptop']);
+    // Each one carries the account's username: chrome-bridge shows the newest arm/name's, so one without it would blank its popup line.
+    expect(arm.received.filter((m) => m.method === 'arm/name').map((m) => m.params)).toEqual([{ name: 'poplar', login: user.login }, { name: 'Work laptop', login: user.login }]);
     arm.ws.close();
     const again = await connectArm(token, { kind: 'chrome', name: 'poplar', selector: 'profile', tools: [ECHO] });
     await again.ready;
-    expect(again.received.find((m) => m.method === 'arm/name')?.params).toEqual({ name: 'Work laptop' });
+    expect(again.received.find((m) => m.method === 'arm/name')?.params).toEqual({ name: 'Work laptop', login: user.login });
     again.ws.close();
+  });
+
+  it("a Chrome connected before Cloud Bridge kept the username hears it when its person opens this page, once", async () => {
+    const { user, cookie } = await signedIn();
+    const { token } = await pairArm(cookie, 'chrome', 'poplar');
+    await runInDurableObject(stubOf(user.uid), (_: UserHub, state) => void state.storage.sql.exec("DELETE FROM settings WHERE key = 'login'"));
+    const arm = await connectArm(token, { kind: 'chrome', name: 'poplar', selector: 'profile', tools: [ECHO] });
+    await arm.ready;
+    const names = () => arm.received.filter((m) => m.method === 'arm/name').map((m) => m.params);
+    expect(names()).toEqual([{ name: 'poplar' }]);
+    await appHtml(cookie);
+    await appHtml(cookie);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(names()).toEqual([{ name: 'poplar' }, { name: 'poplar', login: user.login }]);
+    // A username GitHub could not have given is not kept or sent.
+    await stubOf(user.uid).noteLogin('<b>x</b>');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(names()).toHaveLength(2);
+    arm.ws.close();
   });
 
   it("refuses a name another profile has (any case), an empty or too long one, and says nothing changed", async () => {

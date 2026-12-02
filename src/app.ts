@@ -109,6 +109,7 @@ export async function appPage(request: Request, env: HubEnv): Promise<Response> 
   const params = new URL(request.url).searchParams;
   const now = Date.now();
   const hub = hubOf(env, session.uid);
+  await hub.noteLogin(session.login); // connected Chromes show whose account this is
   const [arms, apps, csrf, latest, live] = await Promise.all([hub.armDetails(), allowedApps(env, session.uid), csrfFor(session.uid, env.COOKIE_ENCRYPTION_KEY), hub.activityRows(0, STRIP_ROWS), activityScript()]);
   const done = DONE[params.get('done') ?? ''];
   const problem = PROBLEM[params.get('error') ?? ''];

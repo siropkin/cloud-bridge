@@ -181,6 +181,8 @@ interface ArmProfile {
   registry: RegistryEntry[];
 }
 const INSTANCE = /^[A-Za-z0-9_-]{8,64}$/;
+// A GitHub username (an Enterprise Managed User's has an underscore).
+const LOGIN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/;
 
 // One Chrome profile on the settings page.
 export interface ProfileSettings {
@@ -280,12 +282,27 @@ export class UserHub extends DurableObject<Env> {
   // No replacing by name: chrome-bridge profile names come from 20 words, so two
   // profiles can share one (review). An arm that re-pairs revokes its old token
   // itself (POST /arm/revoke), retrying until the hub answers.
-  async createArm(userId: string, kind: string, name: string): Promise<{ armId: string; token: string }> {
+  async createArm(userId: string, kind: string, name: string, login = ''): Promise<{ armId: string; token: string }> {
     this.ensure();
+    await this.noteLogin(login);
     const armId = crypto.randomUUID();
     const token = `cba_${b64url(new TextEncoder().encode(userId))}.${randomToken(32)}`;
     this.sql.exec('INSERT INTO arms(id, kind, name, token_hash, created_at) VALUES (?, ?, ?, ?, ?)', armId, kind, name.trim(), await sha256(token), Date.now());
     return { armId, token };
+  }
+
+  // Whose account this is, as GitHub named them at their last pairing or look at
+  // /app: arms show it to the person at their Chrome ("Connected as @login"), who
+  // may have approved a code under another account than they meant, or had it
+  // approved for them. Told to connected arms when it changes.
+  async noteLogin(login: string): Promise<void> {
+    if (!LOGIN.test(login) || !this.has() || this.setting('login') === JSON.stringify(login)) return;
+    this.sql.exec('INSERT OR REPLACE INTO settings(key, json) VALUES (?, ?)', 'login', JSON.stringify(login));
+    const names = new Map(this.sql.exec<{ id: string; name: string }>('SELECT id, name FROM arms').toArray().map((r) => [r.id, r.name]));
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as Attachment | ViewerAttachment | null;
+      if (att && !att.viewer && att.hello && names.has(att.armId)) this.sendName(ws, names.get(att.armId)!);
+    }
   }
 
   // The arm signs itself out (Cloud AI apps switched off, extension removed):
@@ -501,10 +518,12 @@ export class UserHub extends DurableObject<Env> {
 
   // arm/name: the name AI apps pick this arm by (renamed on /app). Arms keep
   // their own name; chrome-bridge accepts this one too where a command line
-  // names its profile ("--profile Work"), which the hub never parses.
+  // names its profile ("--profile Work"), which the hub never parses. login:
+  // the account's GitHub username (noteLogin), absent until the hub has it.
   private sendName(ws: WebSocket, name: string): void {
+    const login = this.setting('login');
     try {
-      ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'arm/name', params: { name } }));
+      ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'arm/name', params: { name, ...(login ? { login: JSON.parse(login) as string } : {}) } }));
     } catch {
       // closing: the next connection's hello gets it
     }

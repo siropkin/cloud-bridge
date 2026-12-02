@@ -241,12 +241,14 @@ describe('arm socket', () => {
     expect(tables).toEqual([]);
   });
   it('hello gets the policy and the name AI apps use, then a tools/list; ping is answered with pong', async () => {
-    const cookie = await cookieFor(newUser());
+    const user = newUser();
+    const cookie = await cookieFor(user);
     const { token } = await pairArm(cookie, 'fake', 'birch');
     const a = await connectArm(token, { name: 'birch', tools: [ECHO] });
     await a.ready;
     expect(a.received.map((m) => m.method)).toEqual(['arm/policy', 'arm/name', 'tools/list']);
-    expect(a.received[1]).toMatchObject({ jsonrpc: '2.0', method: 'arm/name', params: { name: 'birch' } });
+    // login: whose account approved the pairing, for the arm to show its person.
+    expect(a.received[1]).toEqual({ jsonrpc: '2.0', method: 'arm/name', params: { name: 'birch', login: user.login } });
     a.ws.send('ping');
     await new Promise((r) => setTimeout(r, 50));
     expect(a.received.at(-1)).toEqual({ method: 'pong' });
