@@ -29,7 +29,7 @@
       "destructiveHint": true,
       "openWorldHint": true
     },
-    "description": "Run chrome command lines in order in one round trip; stops at the first failure (the lines after it do not run), and after 50 seconds (send the lines it names in a new call). Each output follows a \"$ <line>\" echo.",
+    "description": "Run chrome command lines in order in one round trip; stops at the first failure and at a needs_human or blocked answer (the lines after it do not run), and after 50 seconds (send the lines it names in a new call). Each output follows a \"$ <line>\" echo.",
     "inputSchema": {
       "type": "object",
       "properties": {
