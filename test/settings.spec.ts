@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import { lookalike } from '../src/auth';
 import { validRegistry, type UserHub } from '../src/hub';
 import { parseBlocked, siteOf } from '../src/settings';
 import { ORIGIN, accessToken, connectArm, cookieFor, hub, mcpClient, newUser, pairArm, type TestArm } from './helpers';
@@ -142,6 +143,27 @@ describe('the settings page (/app/settings)', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]._meta).toMatchObject({ clientName: 'Test client' });
     expect(typeof calls[0]._meta.client).toBe('string');
+    arm.ws.close();
+  });
+
+  it('a name that looks like Claude while access goes elsewhere is flagged with every call, so the question in Chrome can say "An app calling itself …"; the real one, a local app and other names carry no flag (P36, ST-F8)', async () => {
+    const { cookie } = await signedIn();
+    const calls: any[] = [];
+    const { arm } = await chrome(cookie, 'poplar', 'inst-poplar-0006', calls);
+    const call = async (name: string, redirect?: string) => {
+      const client = await mcpClient(await accessToken(cookie, name, redirect));
+      expect((await client.callTool({ name: 'chrome_snap', arguments: { tab: 'github' } })).isError).toBeFalsy();
+      return calls.at(-1)._meta;
+    };
+    expect(await call('Clau\u200bde', 'https://claude.ai.evil.example/api/mcp/auth_callback')).toMatchObject({ clientName: 'Claude', clientLookalike: true });
+    for (const [name, redirect] of [['Claude', 'https://claude.ai/api/mcp/auth_callback'], ['Claude', undefined], ['My tool', 'https://tool.example/cb']] as const) {
+      const meta = await call(name, redirect);
+      expect(meta.clientName).toBe(name);
+      expect('clientLookalike' in meta).toBe(false);
+    }
+    expect(calls).toHaveLength(4);
+    // A lookup that failed proves nothing: a vendor's name is then flagged, any other is not.
+    expect([lookalike(null, 'ChatGPT helper'), lookalike(null, 'My tool')]).toEqual([true, false]);
     arm.ws.close();
   });
 

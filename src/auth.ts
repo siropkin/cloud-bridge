@@ -12,6 +12,9 @@ export interface Props extends Record<string, unknown> {
   // The AI app's name as the user allowed it, so Activity still names it after
   // it's removed (none when the app gave none).
   clientName?: string;
+  // That name claims Claude or ChatGPT while access goes somewhere else
+  // (lookalike below): an arm that asks the person says so each time.
+  clientLookalike?: true;
 }
 
 export interface Session {
@@ -158,6 +161,13 @@ export function impostor(details: { clientName: string; clientDomain?: string; r
   return { label: vendor.label, home: vendor.domains[0], host };
 }
 
+// The approval page's warning, kept with the grant: later an arm's question in
+// Chrome named the app as allowed, with nothing of the warning left (ST-F8).
+// described: null when the lookup failed — then a vendor's name is unproven.
+export function lookalike(described: Parameters<typeof impostor>[0] | null, clientName: string): boolean {
+  return described ? !!impostor({ ...described, clientName }) : VENDORS.some((v) => v.name.test(clientName));
+}
+
 // People's words: what the app gets ("your Chrome"), which profiles, and where access goes.
 function consentPage(details: Awaited<ReturnType<OAuthHelpers['describeConsent']>>, handle: string, session: Session | null, arms: ArmSummary[], headers: Headers): Response {
   const name = escapeHtml(details.clientName);
@@ -228,12 +238,13 @@ export async function authorize(request: Request, env: HubEnv): Promise<Response
 async function complete(oauth: OAuthHelpers, authRequest: AuthRequest, props: Props, headers: Headers): Promise<Response> {
   const client = await oauth.lookupClient(authRequest.clientId).catch(() => null);
   const clientName = appName(client?.clientName);
+  const fake = !!clientName && lookalike(await oauth.describeConsent(authRequest).catch(() => null), clientName);
   const { redirectTo } = await oauth.completeAuthorization({
     request: authRequest,
     userId: props.userId,
     metadata: { login: props.login },
     scope: authRequest.scope,
-    props: clientName ? { ...props, clientName } : props,
+    props: clientName ? { ...props, clientName, ...(fake ? { clientLookalike: true as const } : {}) } : props,
   });
   headers.set('Location', redirectTo);
   return new Response(null, { status: 302, headers });

@@ -47,6 +47,7 @@ interface Pending {
 export interface CallMeta {
   client?: string; // the OAuth client id
   clientName?: string; // its name when the user allowed it (none when it gave none)
+  clientLookalike?: true; // that name looks like a well-known app's, and access went elsewhere (auth.ts lookalike)
   session?: string;
 }
 
@@ -787,8 +788,9 @@ export class UserHub extends DurableObject<Env> {
     if (!ws) return { content: [{ type: 'text', text: `The ${arm.kind} "${arm.name}" just went offline. Call this tool again in a few seconds.` }], isError: true };
     this.calling++;
     try {
-      // clientName: the name the person allowed the app under, for an arm that asks them first ("Claude wants to…").
-      const result = await this.request(ws, (ws.deserializeAttachment() as Attachment).connId, 'tools/call', { name: tool, arguments: resolved.args, _meta: { client: meta.client, clientName: meta.clientName, session: meta.session } });
+      // clientName: the name the person allowed the app under, for an arm that asks them first ("Claude wants to…");
+      // clientLookalike: sent only when true, so that arm says "An app calling itself …".
+      const result = await this.request(ws, (ws.deserializeAttachment() as Attachment).connId, 'tools/call', { name: tool, arguments: resolved.args, _meta: { client: meta.client, clientName: meta.clientName, clientLookalike: meta.clientLookalike, session: meta.session } });
       // Only blocks: a null or a string among them threw in keepDetails after the step was recorded.
       const content = Array.isArray(result.content) ? (result.content as ToolResult['content']).filter((c) => c && typeof c === 'object') : [{ type: 'text', text: JSON.stringify(result) }];
       const isError = result.isError === true;
