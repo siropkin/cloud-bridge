@@ -1,0 +1,12 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.siropkin/chrome-bridge",
+  "title": "Chrome Bridge (Cloud Bridge preview)",
+  "description": "Your AI app works in your own Chrome: your tabs and sign-ins. Needs the Chrome Bridge extension.",
+  "version": "0.1.0",
+  "websiteUrl": "https://cloud-bridge.ivan-seredkin.workers.dev/",
+  "repository": { "url": "https://github.com/siropkin/cloud-bridge", "source": "github" },
+  "remotes": [
+    { "type": "streamable-http", "url": "https://cloud-bridge.ivan-seredkin.workers.dev/mcp" }
+  ]
+}
