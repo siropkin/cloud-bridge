@@ -146,7 +146,7 @@
       "destructiveHint": false,
       "openWorldHint": true
     },
-    "description": "Screenshot a tab; the image comes back in the result. Use only when pixels matter (layout, charts, images): chrome_snap reads text and controls far cheaper. Works on background tabs. boxes draws numbered red boxes around elements, for a picture that points at things (a pull request, docs): with max 0.",
+    "description": "Screenshot a tab; the image comes back in the result. Use only when pixels matter (layout, charts, images): chrome_snap reads text and controls far cheaper. Works on background tabs. boxes draws red boxes around elements, each label written beside its box, for a picture that points at things (a pull request, docs): with max 0.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -176,7 +176,7 @@
         },
         "boxes": {
           "type": "array",
-          "description": "Elements to draw a numbered red box around, numbered in this order. The page is not changed: the boxes are drawn on the picture. An element outside the capture is an error that names it.",
+          "description": "Elements to draw a red box around, in this order (the answer numbers them so). The page is not changed: the boxes are drawn on the picture. An element outside the capture is an error that names it.",
           "items": {
             "type": "object",
             "properties": {
@@ -186,7 +186,7 @@
               },
               "label": {
                 "type": "string",
-                "description": "Optional: what the legend under the picture says next to this number."
+                "description": "Optional: words written on the picture next to this box, in a red tag at its corner (with legend: true, in a numbered legend under the picture instead)."
               }
             },
             "required": [
@@ -194,9 +194,13 @@
             ]
           }
         },
+        "legend": {
+          "type": "boolean",
+          "description": "Optional, with labelled boxes: number the boxes and list the labels under the picture instead of next to each box."
+        },
         "title": {
           "type": "string",
-          "description": "Optional, with boxes: a heading for the legend under the picture."
+          "description": "Optional, with boxes: a heading under the picture."
         }
       },
       "required": [
